@@ -1,0 +1,64 @@
+version: v1
+thresholds:
+  reversible: 40
+  irreversible: 70
+weights:
+  correlation: 0.4
+  criticite: 0.35
+  sensibilite: 0.25
+correlation_norm: 4
+assets:
+  workstation:
+    criticite: 20
+    sensibilite: 20
+  ad:
+    criticite: 30
+    sensibilite: 30
+  app_primary:
+    criticite: 70
+    sensibilite: 70
+correlation_window_s: 300
+rules:
+  processus_inhabituel:
+    agent: reseau
+    asset: workstation
+    severity: low
+    action: surveillance
+  requetes_annuaire_en_pic:
+    agent: reseau
+    asset: ad
+    severity: low
+    action: surveillance
+  group_change_on_standard_account:
+    agent: donnees
+    asset: ad
+    severity: medium
+    action: surveillance
+  auth_inhabituelle_app:
+    agent: donnees
+    asset: app_primary
+    severity: high
+    action: reversible
+  connexion_machine_inconnue:
+    agent: reseau
+    asset: app_primary
+    severity: high
+    action: reversible
+  suppression_massive:
+    agent: donnees
+    asset: app_primary
+    severity: critical
+    action: irreversible
+  ecart_soldes:
+    agent: argent
+    asset: app_primary
+    severity: high
+    action: irreversible
+  transaction_anormale:
+    agent: argent
+    asset: app_primary
+    severity: high
+    action: reversible
+snapshots:
+  interval_s: 300
+  safety_margin_s: 30
