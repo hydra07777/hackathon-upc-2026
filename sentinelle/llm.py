@@ -261,6 +261,64 @@ class LLMGateway:
         )
         return (resp.choices[0].message.content or "").strip()
 
+    def run_bounded(self, task: str, prompt: str, system: str,
+                    template_fn: Callable[[], str], now: float = 0.0,
+                    max_tokens: int = 400) -> LLMCall:
+        """Appel court : le modele doit repondre en quelques mots, pas rediger.
+
+        Meme chaine de repli que `run`, mais avec un `system` fourni par
+        l'appelant et un budget de tokens reduit.
+
+        Le budget par defaut (400) tient compte du raisonnement interne du
+        modele : MiniMax-M4 raisonne avant de repondre, et ce raisonnement
+        consomme des tokens. A 90, la reponse finale arrivait vide.
+        """
+        if not self.enabled:
+            return self._record(task, "template", "aucun", 0, prompt,
+                                template_fn(), ["couche LLM desactivee"], now, False)
+
+        fallback_events: list[str] = []
+        injected = contains_injection(prompt)
+
+        for name in self.chain(task):
+            available, why = self.provider_available(name)
+            if not available:
+                fallback_events.append(f"{name} indisponible : {why}")
+                continue
+            p = self.provider_config(name)
+            if p.get("kind") == "deterministic":
+                return self._record(task, "template", "deterministe", 0, prompt,
+                                    template_fn(), fallback_events, now, injected)
+
+            t0 = time.monotonic()
+            try:
+                client = self._client(name)
+                if client is None:
+                    raise LLMUnavailable(f"pas de client pour {name}")
+                params = self.cfg.get("model_params", {})
+                resp = client.chat.completions.create(
+                    model=self.model_name(name),
+                    messages=[
+                        {"role": "system", "content": system},
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=params.get("temperature", 0.0),
+                    max_tokens=max_tokens,
+                )
+                text = (resp.choices[0].message.content or "").strip()
+            except Exception as exc:
+                fallback_events.append(
+                    f"{name} echec ({type(exc).__name__}) : {self._safe_error(exc)}"
+                )
+                continue
+            latency = int((time.monotonic() - t0) * 1000)
+            return self._record(task, name, self.model_name(name), latency,
+                                prompt, text, fallback_events, now, injected)
+
+        return self._record(task, "template", "deterministe", 0, prompt,
+                            template_fn(),
+                            fallback_events + ["aucun modele disponible"], now, injected)
+
     def _record(self, task, provider, model, latency_ms, prompt, output,
                 fallback_events, now, injected) -> LLMCall:
         call = LLMCall(

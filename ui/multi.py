@@ -159,7 +159,7 @@ class MultiIncidentSession:
     # ------------------------------------------------------------------
 
     def _build_stack(self) -> None:
-        self.registry = AgentRegistry(self.store.current)
+        self.registry = AgentRegistry(self.store.current, self.llm)
         self.gateway = ZoneGateway()
         self.executor = ActionExecutor(self.world, self.registry, self.gateway)
         self.graph = SentinelleGraph(

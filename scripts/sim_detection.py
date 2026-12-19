@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sentinelle.agents.base import ReadOnlyWorldView
 from sentinelle.agents.registry import AgentRegistry
 from sentinelle.attacker import STEP_DELAYS_S, ScriptedAttacker
+from sentinelle.bus import ZoneGateway
 from sentinelle.config import ConfigStore
+from sentinelle.executor import ActionExecutor
 from sentinelle.sim import SimulatedWorld
 from sentinelle.types import ReasoningStep, Signal
 
@@ -32,11 +34,19 @@ def sense_all(registry: AgentRegistry, view: ReadOnlyWorldView, events: list[dic
 
 
 def run(world: SimulatedWorld, config, registry: AgentRegistry, verbose: bool = True):
+    """Fait tourner l'attaque et EXECUTE les actions demandees.
+
+    Sans execution, on ne voit pas l'effet du durcissement : en v2, la regle
+    de changement de groupe declenche l'isolation du poste a l'etape 3, ce qui
+    bloque le mouvement lateral.
+    """
     world.reset()
     attacker = ScriptedAttacker()
     world.take_snapshot("SNAP-INITIAL")
 
     view = ReadOnlyWorldView(world)
+    gateway = ZoneGateway()
+    executor = ActionExecutor(world, registry, gateway)
     timeline = []
 
     fns = [
@@ -54,11 +64,18 @@ def run(world: SimulatedWorld, config, registry: AgentRegistry, verbose: bool = 
         events = world.drain_events()
         signals, steps = sense_all(registry, view, events)
 
-        # Les reactions partent des regles qui ont reagi.
+        # Les reactions partent des regles qui ont reagi, puis sont EXECUTEES.
         requests = []
         for agent in registry.all():
             agent_sigs = [s for s in signals if s.agent == agent.agent_id]
             requests.extend(agent.reactions(agent_sigs, world.clock.now()))
+
+        executed = []
+        for req in requests:
+            gateway.sign_action(req)
+            rec = executor.execute(req)
+            if rec.status == "EXECUTED":
+                executed.append(rec.action)
 
         timeline.append({
             "step": res.step,
@@ -66,6 +83,7 @@ def run(world: SimulatedWorld, config, registry: AgentRegistry, verbose: bool = 
             "ts": world.clock.fmt(),
             "signals": [(s.agent, s.rule, s.action_level) for s in signals],
             "requests": [(r.agent, r.action, r.phase) for r in requests],
+            "executed": executed,
             "steps": len(steps),
         })
 
@@ -76,8 +94,13 @@ def run(world: SimulatedWorld, config, registry: AgentRegistry, verbose: bool = 
                 print(f"    SIGNAL  {s.agent:9s} {s.rule:38s} action={s.action_level}")
             for r in requests:
                 print(f"    DEMANDE {r.agent:9s} {r.action:30s} phase={r.phase}")
+            for a in executed:
+                print(f"    EXECUTE {a}")
             if not signals:
                 print("    (aucun signal)")
+            print(f"    etat : poste={world.workstation.network} "
+                  f"compte={world.directory.status('jdupont')} "
+                  f"app={world.app.service()} comptes={world.app.account_count()}")
 
     return timeline
 
@@ -85,7 +108,7 @@ def run(world: SimulatedWorld, config, registry: AgentRegistry, verbose: bool = 
 def main() -> int:
     store = ConfigStore()
     world = SimulatedWorld()
-    registry = AgentRegistry(store.current)
+    registry = AgentRegistry(store.current, None)
 
     print("=== Agents enregistres ===")
     for m in registry.manifests():
@@ -110,7 +133,7 @@ def main() -> int:
           f"group_change_on_standard_account = "
           f"{new_cfg.action_level('group_change_on_standard_account').value}")
 
-    registry2 = AgentRegistry(new_cfg)
+    registry2 = AgentRegistry(new_cfg, None)
     run(world, new_cfg, registry2)
     print(f"\n  v2 -> comptes restants {world.app.account_count()}/40, "
           f"corrompus {world.app.corrupted_count()}, "

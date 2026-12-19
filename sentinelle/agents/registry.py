@@ -24,8 +24,9 @@ ACTION_PHASES = {"CONTAIN", "ROTATE", "RESTORE", "FAILOVER", "CATCHUP", "VERIFY"
 
 
 class AgentRegistry:
-    def __init__(self, config):
+    def __init__(self, config, llm=None):
         self.config = config
+        self.llm = llm
         self.agents: dict[str, BaseAgent] = {}
         self.errors: list[str] = []
         self._discover()
@@ -56,7 +57,14 @@ class AgentRegistry:
             self.errors.append(f"{agent_id}: identifiant deja utilise")
             return
         try:
-            instance = cls(self.config)
+            instance = cls(self.config, self.llm)
+        except TypeError:
+            # Agent qui ne prend pas de couche de modeles : c'est son droit.
+            try:
+                instance = cls(self.config)
+            except Exception as exc:  # pragma: no cover
+                self.errors.append(f"{agent_id}: instanciation impossible ({exc})")
+                return
         except Exception as exc:  # pragma: no cover
             self.errors.append(f"{agent_id}: instanciation impossible ({exc})")
             return

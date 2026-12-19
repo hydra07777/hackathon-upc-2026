@@ -16,6 +16,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any, Callable
 
+from ..investigate import Investigator
 from ..types import ActionRequest, Phase, ReasoningStep, Signal
 
 
@@ -121,14 +122,25 @@ class BaseAgent(ABC):
     # declenchante, sans toucher au code de l'agent.
     rule_actions: dict[str, list[str]] = {}
 
-    def __init__(self, config):
+    def __init__(self, config, llm=None):
         self.config = config
+        # Couche de modeles optionnelle. Un agent peut s'en passer : l'enquete
+        # deterministe suffit a produire un verdict. Quand elle est presente,
+        # elle ne fournit qu'un avis consultatif.
+        self.llm = llm
         self._steps: list[ReasoningStep] = []
         # Pose par le registre a l'enregistrement. Permet la DELEGATION : un
         # agent peut demander une action declaree par un autre, comme l'agent
         # identite qui demande au reseau d'isoler un poste. La liste blanche
         # reste la seule porte : une action que personne ne declare est refusee.
         self._registry = None
+        # L'enqueteur : c'est lui qui fait la difference entre un script et un
+        # agent. Il pose des questions au monde avant de conclure.
+        self.investigator = Investigator(self.agent_id, self._trace_step)
+
+    def _trace_step(self, ts, kind, title, detail="", data=None, parent_id=None):
+        """Adaptateur : `Investigator` appelle avec des arguments nommes."""
+        return self.trace(ts, kind, title, detail=detail, data=data, parent_id=parent_id)
 
     def set_registry(self, registry) -> None:
         self._registry = registry
@@ -155,6 +167,10 @@ class BaseAgent(ABC):
     def take_steps(self) -> list[ReasoningStep]:
         steps, self._steps = self._steps, []
         return steps
+
+    def investigations(self) -> list[dict[str, Any]]:
+        """Les enquetes menees par cet agent, pour l'affichage."""
+        return self.investigator.summary()
 
     def emit_signal(
         self,

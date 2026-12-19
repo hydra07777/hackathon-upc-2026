@@ -21,19 +21,22 @@ from typing import Any
 
 from .types import Signal
 
+# Acteur fictif pour les signaux qui ne se rattachent a aucun compte.
+SYSTEM_ACTOR = "__systeme__"
+
 
 def correlate(signals: list[Signal], window_s: float, now: float) -> dict[str, list[Signal]]:
     """Regroupe les signaux par acteur sur une fenetre glissante.
 
-    Les signaux sans acteur (ex. ecart de soldes) sont regroupes sous l'acteur
-    `__systeme__` : ils ne peuvent pas etre rattaches a un compte, mais ils
+    Les signaux sans acteur (ex. ecart de soldes) sont regroupes sous
+    `SYSTEM_ACTOR` : ils ne peuvent pas etre rattaches a un compte, mais ils
     doivent quand meme compter.
     """
     groups: dict[str, list[Signal]] = defaultdict(list)
     for s in signals:
         if now - s.ts > window_s:
             continue
-        groups[s.actor or "__systeme__"].append(s)
+        groups[s.actor or SYSTEM_ACTOR].append(s)
     return dict(groups)
 
 
@@ -74,6 +77,17 @@ def score(
     actor, actor_signals = max(groups.items(), key=group_rank)
     agents = sorted({s.agent for s in actor_signals})
     rules = sorted({s.rule for s in actor_signals})
+
+    # Le groupe `__systeme__` (signaux sans acteur : ecart de soldes, etc.) ne
+    # designe aucun compte. Si c'est lui qui porte le score, on retient quand
+    # meme l'acteur identifie le plus alarmant : sans cela, l'orchestrateur
+    # essaierait d'agir sur un compte qui n'existe pas.
+    if actor == SYSTEM_ACTOR:
+        named = {a: s for a, s in groups.items() if a != SYSTEM_ACTOR}
+        if named:
+            actor, actor_signals = max(named.items(), key=group_rank)
+            agents = sorted({s.agent for s in actor_signals})
+            rules = sorted({s.rule for s in actor_signals})
 
     # Actif le plus expose parmi les signaux du groupe.
     assets = [s.asset for s in actor_signals if s.asset in config.assets]

@@ -220,6 +220,10 @@ class ActionExecutor:
 
     def _disable_account(self, r: ActionRequest):
         actor = r.params.get("actor") or "jdupont"
+        if self.world.directory.user(actor) is None:
+            return ({"account": actor, "error": "compte inexistant"},
+                    {"disabled": False},
+                    "account_jdupont == DISABLED")
         before = {"account": actor, "status": self.world.directory.status(actor)}
         self.world.directory.set_status(actor, "DISABLED")
         return before, {"account": actor, "status": "DISABLED"}, "account_jdupont == DISABLED"
@@ -238,11 +242,19 @@ class ActionExecutor:
 
     def _rotate_compromised(self, r: ActionRequest):
         actor = r.params.get("actor") or "jdupont"
-        before = {"token_epoch": self.world.directory.user(actor)["token_epoch"]}
+        user = self.world.directory.user(actor)
+        if user is None:
+            # Acteur inconnu : aucune rotation possible. On ne plante pas, on
+            # journalise l'echec.
+            return ({"account": actor, "error": "compte inexistant"},
+                    {"rotated": False},
+                    "secrets_rotated")
+        before = {"account": actor, "token_epoch": user["token_epoch"]}
         self.world.directory.rotate_token(actor)
         self.world.directory.revoke_sessions(actor)
         self._secrets_rotated = True
-        after = {"token_epoch": self.world.directory.user(actor)["token_epoch"],
+        after = {"account": actor,
+                 "token_epoch": self.world.directory.user(actor)["token_epoch"],
                  "old_tokens": "rejetes"}
         return before, after, "secrets_rotated"
 

@@ -273,6 +273,75 @@ def execution_log(records: list[dict]) -> str:
     return "".join(out)
 
 
+def investigation_card(inv: dict[str, Any], opinion: dict[str, Any] | None = None) -> str:
+    """Rend une enquete : les questions posees, les reponses, le verdict.
+
+    C'est ce qui distingue un agent d'un script : on voit l'agent chercher
+    avant de conclure, pas seulement reagir.
+    """
+    sus = sum(1 for a in inv.get("answers", []) if a.get("suspicious"))
+    total = len(inv.get("answers", []))
+    verdict_color = COLORS["bad"] if inv.get("suspicious") else COLORS["ok"]
+    verdict_text = "ALERTE" if inv.get("suspicious") else "RAS"
+
+    rows = []
+    for a in inv.get("answers", []):
+        color = COLORS["bad"] if a.get("suspicious") else COLORS["ok"]
+        mark = "SUSPECT" if a.get("suspicious") else "rassurant"
+        rows.append(
+            f'<div style="display:flex;gap:10px;align-items:flex-start;'
+            f'padding:7px 0;border-bottom:1px solid #F1F5F9">'
+            f'<span class="sent-badge" style="background:{color};'
+            f'min-width:78px;text-align:center">{e(mark)}</span>'
+            f'<div style="flex:1">'
+            f'<div style="font-size:13px;font-weight:600;color:#111827">'
+            f"{e(a.get('label', ''))}</div>"
+            f'<div style="font-size:12px;color:#4B5563;margin-top:2px">'
+            f"réponse : <code>{e(a.get('value'))}</code></div>"
+            f'<div style="font-size:12px;color:{color};margin-top:2px">'
+            f"→ {e(a.get('verdict', ''))}</div>"
+            f"</div></div>"
+        )
+
+    opinion_block = ""
+    if opinion:
+        op_color = {
+            "alerte": COLORS["bad"], "ras": COLORS["ok"],
+            "incertain": COLORS["warn"],
+        }.get(opinion.get("opinion"), COLORS["neutral"])
+        source = (f"{opinion.get('provider')}/{opinion.get('model')}"
+                  f" — {opinion.get('latency_ms', 0)} ms")
+        opinion_block = (
+            f'<div style="margin-top:12px;padding:10px 12px;border-radius:8px;'
+            f'background:#FAF5FF;border-left:3px solid #9333EA">'
+            f'<div style="font-size:11px;font-weight:700;color:#9333EA;'
+            f'letter-spacing:.04em">AVIS DU MODÈLE (CONSULTATIF)</div>'
+            f'<div style="font-size:13px;font-weight:600;color:{op_color};'
+            f'margin-top:4px">{e(opinion.get("opinion_label", ""))}</div>'
+            f'<div style="font-size:12px;color:#4B5563;margin-top:3px">'
+            f"{e(opinion.get('justification', ''))}</div>"
+            f'<div style="font-size:11px;color:#6B7280;margin-top:5px">'
+            f"source : {e(source)} · effet : {e(opinion.get('effect', ''))}</div>"
+            f"</div>"
+        )
+
+    return (
+        f'{CSS}<div class="sent-card" style="border-left:4px solid {verdict_color}">'
+        f'<div style="display:flex;justify-content:space-between;align-items:baseline">'
+        f'<h4 style="margin:0">Enquête : {e(inv.get("subject", ""))}</h4>'
+        f'<span class="sent-badge" style="background:{verdict_color}">'
+        f"{e(verdict_text)}</span></div>"
+        f'<div class="sent-muted" style="margin:4px 0 8px 0">'
+        f"{total} question(s) posée(s) au monde avant de conclure</div>"
+        + "".join(rows)
+        + f'<div style="margin-top:10px;padding:8px 10px;border-radius:6px;'
+        f'background:#F8FAFC;font-size:12px">'
+        f"<b>Verdict</b> : {e(inv.get('verdict', ''))}</div>"
+        + opinion_block
+        + "</div>"
+    )
+
+
 def no_effect_log(records: list[dict]) -> str:
     """Actions demandees mais sans effet : la cible etait deja dans l'etat vise.
 

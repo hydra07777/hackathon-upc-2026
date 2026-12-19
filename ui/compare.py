@@ -55,6 +55,10 @@ class Outcome:
     time_to_contain: float | None = None
     time_to_restore: float | None = None
 
+    # -- ce que le service rend reellement --
+    served_accounts: int = 0
+    served_balance: float = 0.0
+
     # -- consequences chiffrees (hypotheses) --
     downtime_hours: float = 0.0
     lost_transactions: int = 0
@@ -73,12 +77,9 @@ class Outcome:
     def to_row(self) -> dict[str, Any]:
         return {
             "": self.label,
-            "Comptes intacts": f"{self.accounts_left} / 40",
-            "Corrompus": self.corrupted,
-            "Soldes": f"{self.total_balance:,.0f} €",
             "Détections": self.detections,
             "Actions": self.actions_executed,
-            "Reprise": "oui" if self.restored else "non",
+            "Service rendu": f"{self.served_accounts or self.accounts_left} / 40 comptes",
             "Bascule": "oui" if self.failover else "non",
             "Indisponibilité": f"{self.downtime_hours:.2f} h",
             "Transactions perdues": self.lost_transactions,
@@ -128,6 +129,9 @@ def run_without_agents(world: SimulatedWorld, seed: int = 20261218) -> Outcome:
         total_balance=round(world.app.total_balance(), 2),
         events=events,
     )
+    # Aucun service rendu : la base detruite reste detruite.
+    out.served_accounts = out.accounts_left
+    out.served_balance = out.total_balance
 
     # Consequences : decouverte au matin, restauration lente, perte de 2 h.
     out.downtime_hours = NO_AGENT_DISCOVERY_H + NO_AGENT_RESTORE_H
@@ -142,7 +146,7 @@ def run_with_agents(world: SimulatedWorld, store, llm, seed: int = 20261218) -> 
     """La meme attaque, avec les agents actifs."""
     world.reset()
     attacker = ScriptedAttacker(seed=seed)
-    registry = AgentRegistry(store.current)
+    registry = AgentRegistry(store.current, llm)
     gateway = ZoneGateway()
     executor = ActionExecutor(world, registry, gateway)
     graph = SentinelleGraph(world, store, registry, executor, gateway, llm)
@@ -156,6 +160,10 @@ def run_with_agents(world: SimulatedWorld, store, llm, seed: int = 20261218) -> 
     records: list[dict] = []
     t_attack_start = world.clock.now()
     t_detect = t_contain = t_restore = None
+
+    # Un signal n'est pas une detection : on mesure le moment ou le systeme
+    # a CHANGE D'ETAT (premiere mesure reversible), pas le premier signal.
+    t_first_signal = None
 
     fns = [
         lambda: attacker.compromise_endpoint(world.clock, world.workstation, world.emit),
@@ -188,13 +196,15 @@ def run_with_agents(world: SimulatedWorld, store, llm, seed: int = 20261218) -> 
         for s in state.get("signals", []):
             if s not in signals:
                 signals.append(s)
-                if t_detect is None:
-                    t_detect = world.clock.now() - t_attack_start
+                if t_first_signal is None:
+                    t_first_signal = world.clock.now() - t_attack_start
 
         for r in list(state.get("executed", [])) + list(state.get("blocked", [])):
             if r not in records:
                 records.append(r)
 
+        if t_detect is None and state.get("decision") in ("reversible", "irreversible"):
+            t_detect = world.clock.now() - t_attack_start
         if t_contain is None and world.app.service() == "READONLY":
             t_contain = world.clock.now() - t_attack_start
         if t_restore is None and world.app.traffic_target() == "replica":
@@ -214,12 +224,18 @@ def run_with_agents(world: SimulatedWorld, store, llm, seed: int = 20261218) -> 
         actions_no_effect=len(no_effect),
         failover=world.app.traffic_target() == "replica",
         restored=executor.chosen_snapshot is not None,
-        score_max=max((s.get("score", 0) for s in [state]), default=0.0),
+        score_max=max((h.get("score", 0) for h in state.get("score_history", [])),
+                      default=state.get("score", 0.0)),
         time_to_detect=t_detect,
         time_to_contain=t_contain,
         time_to_restore=t_restore,
         events=events,
     )
+
+    # Ce qui compte n'est pas l'etat de la base PRIMAIRE (detruite) mais celui
+    # du SERVICE rendu : la replique a ete restauree depuis un snapshot sain.
+    out.served_accounts = world.replica.account_count()
+    out.served_balance = round(world.replica.total_balance(), 2)
 
     # Consequences : RTO de 10 min, RPO de 5 min (hypotheses du cas).
     rto_h = 10 / 60

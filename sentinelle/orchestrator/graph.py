@@ -80,6 +80,8 @@ class SentinelleGraph:
         # Signaux memorises PAR FIL. Deux incidents qui tournent en meme temps
         # ne doivent pas se melanger : chacun a sa fenetre de correlation.
         self._seen_by_thread: dict[str, list] = {}
+        # Archive en ajout seul de TOUS les signaux emis, tous cycles confondus.
+        self._signal_history: list = []
         self.compiled = self._build()
 
     # ------------------------------------------------------------------
@@ -88,6 +90,16 @@ class SentinelleGraph:
 
     def _thread_signals(self, thread_id: str) -> list:
         return self._seen_by_thread.setdefault(thread_id, [])
+
+    def archive_signal(self, signal) -> None:
+        """Ajout seul : un signal emis n'est jamais oublie.
+
+        La fenetre de correlation est effacee a chaque cycle, mais
+        l'historique complet reste : c'est lui qui permet au durcissement de
+        retrouver le premier signal qui n'a declenche aucune action.
+        """
+        if signal.id not in {s.id for s in self._signal_history}:
+            self._signal_history.append(signal)
 
     def _current_thread(self) -> str:
         """Fil du cycle en cours. Pose par `run_until_interrupt`."""
@@ -231,6 +243,7 @@ class SentinelleGraph:
                 if self.gateway.push_signal(s, agent.agent_id):
                     signals.append(s.to_dict())
                     self._thread_signals(self._current_thread()).append(s)
+                    self.archive_signal(s)
             for st in agent.take_steps():
                 steps.append(st.to_dict())
 
@@ -643,8 +656,13 @@ class SentinelleGraph:
 
         C'est ce qui distingue une vraie adaptation d'une mise en scene : la
         proposition est derivee de la trace du premier incident.
+
+        On cherche dans TOUS les signaux emis depuis le debut de l'incident,
+        pas seulement ceux du dernier cycle : les signaux d'un cycle sont
+        effaces au cycle suivant, or le signal interessant est souvent
+        ancien (ici l'escalade, a l'etape 3).
         """
-        for s in self._thread_signals(self._current_thread()):
+        for s in self._all_signals():
             if s.action_level == "surveillance" and s.rule in self.config_store.current.rules:
                 return {
                     s.rule: {"action": "reversible"},
@@ -656,6 +674,16 @@ class SentinelleGraph:
                     "_source_signal": s.id,
                 }
         return {}
+
+    def _all_signals(self) -> list:
+        """Tous les signaux emis depuis le debut, par ordre chronologique."""
+        out = list(self._signal_history)
+        for sigs in self._seen_by_thread.values():
+            for s in sigs:
+                if s.id not in {x.id for x in out}:
+                    out.append(s)
+        out.sort(key=lambda s: s.ts)
+        return out
 
     def n_harden(self, state: SentinelleState) -> dict:
         changes = state.get("proposed_changes") or {}

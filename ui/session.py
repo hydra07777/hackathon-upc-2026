@@ -104,7 +104,7 @@ class Session:
 
     def _rebuild_stack(self) -> None:
         """Reconstruit registre, executeur et graphe avec la configuration courante."""
-        self.registry = AgentRegistry(self.store.current)
+        self.registry = AgentRegistry(self.store.current, self.llm)
         self.gateway = ZoneGateway()
         self.executor = ActionExecutor(self.world, self.registry, self.gateway)
         self.graph = SentinelleGraph(

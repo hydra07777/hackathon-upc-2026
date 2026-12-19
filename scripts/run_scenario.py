@@ -26,10 +26,10 @@ from sentinelle.sim import SimulatedWorld
 
 
 def build(world, store, enabled_llm=True):
-    registry = AgentRegistry(store.current)
+    llm = LLMGateway(enabled=enabled_llm)
+    registry = AgentRegistry(store.current, llm)
     gateway = ZoneGateway()
     executor = ActionExecutor(world, registry, gateway)
-    llm = LLMGateway(enabled=enabled_llm)
     graph = SentinelleGraph(world, store, registry, executor, gateway, llm)
     return registry, gateway, executor, llm, graph
 
@@ -147,6 +147,11 @@ def main() -> int:
     print("\n".join("    " + line for line in (state.get("report") or "").splitlines()))
 
     # ---- rejeu apres durcissement ----------------------------------------
+    # On applique explicitement le durcissement au lieu de lire la config
+    # ambiante : le script doit montrer l'ecart v1 -> v2, pas dependre de
+    # l'etat du disque.
+    store.apply({"group_change_on_standard_account": {"action": "reversible"}}, "v2")
+
     print("\n" + "=" * 74)
     print("  PHASE 3 : REJEU APRES DURCISSEMENT")
     print("=" * 74)
@@ -157,7 +162,7 @@ def main() -> int:
     world.reset()
     attacker2 = ScriptedAttacker()
     world.take_snapshot("SNAP-INITIAL")
-    registry2 = AgentRegistry(store.current)
+    registry2 = AgentRegistry(store.current, llm)
     gateway2 = ZoneGateway()
     executor2 = ActionExecutor(world, registry2, gateway2)
     graph2 = SentinelleGraph(world, store, registry2, executor2, gateway2, llm)

@@ -75,9 +75,52 @@ def agent_modal(agent_id: str) -> None:
 
     st.divider()
 
-    tab_r, tab_a, tab_m = st.tabs([
-        "🧠 Raisonnement", "⚡ Actions", "🗂️ Cas déjà traités"
+    investigations = []
+    opinions = []
+    agent_obj = M.registry.get(agent_id)
+    if agent_obj is not None:
+        investigations = agent_obj.investigations()
+        opinions = list(getattr(agent_obj, "opinions", []))
+
+    tab_i, tab_r, tab_a, tab_m = st.tabs([
+        f"🔍 Enquêtes ({len(investigations)})",
+        "🧠 Raisonnement",
+        "⚡ Actions",
+        "🗂️ Cas déjà traités",
     ])
+
+    with tab_i:
+        st.caption(
+            "Avant de conclure, l'agent interroge le monde. Chaque question "
+            "est une lecture réelle, chaque réponse est vérifiable. "
+            "L'avis du modèle est consultatif : il n'a rien décidé."
+        )
+        if not investigations:
+            st.info(
+                "Cet agent n'a pas encore mené d'enquête. "
+                "Les enquêtes apparaissent quand une opération ambiguë "
+                "doit être qualifiée."
+            )
+        else:
+            opinions_by_inv = {o.get("investigation"): o for o in opinions}
+            for inv in reversed(investigations):
+                opinion = opinions_by_inv.get(inv["id"])
+                st.markdown(C.investigation_card(inv, opinion),
+                            unsafe_allow_html=True)
+                if opinion and opinion.get("fallback_events"):
+                    with st.expander("Replis du modèle"):
+                        for ev in opinion["fallback_events"]:
+                            st.caption(f"· {ev}")
+                if opinion and opinion.get("injected_flag"):
+                    st.error(
+                        "Injection de prompt détectée dans les données — "
+                        "traitée comme donnée, jamais comme instruction."
+                    )
+                if opinion:
+                    with st.expander("Voir le prompt envoyé au modèle"):
+                        st.code(opinion.get("prompt", ""), language="text")
+                        st.markdown("**Réponse brute**")
+                        st.write(opinion.get("raw", ""))
 
     with tab_r:
         steps: list[dict] = []
