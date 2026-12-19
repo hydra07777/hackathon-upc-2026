@@ -23,17 +23,17 @@ rules:
     agent: reseau
     asset: workstation
     severity: low
-    action: reversible
+    action: surveillance
   requetes_annuaire_en_pic:
     agent: reseau
     asset: ad
     severity: low
-    action: reversible
+    action: surveillance
   group_change_on_standard_account:
     agent: donnees
     asset: ad
     severity: medium
-    action: surveillance
+    action: reversible
   auth_inhabituelle_app:
     agent: donnees
     asset: app_primary

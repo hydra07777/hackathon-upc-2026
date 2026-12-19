@@ -18,7 +18,7 @@ from .world.bankapp import BankApp
 from .world.clock import SimClock
 from .world.directory import Directory
 from .world.snapshots import SnapshotRegistry
-from .world.workstation import Workstation
+from .world.workstation import WorkstationFleet
 
 
 def default_data_dir() -> Path:
@@ -45,7 +45,7 @@ class SimulatedWorld:
         self.directory = Directory(self.internal_dir / "ad.db")
         self.app = BankApp(self.internal_dir / "bank.db", label="primary")
         self.replica = BankApp(self.external_dir / "bank_replica.db", label="replica")
-        self.workstation = Workstation()
+        self.workstation = WorkstationFleet()
         self.registry = SnapshotRegistry(self.external_dir / "snapshots.db")
         self.snapshots_dir = self.external_dir / "snapshots"
 
@@ -56,40 +56,37 @@ class SimulatedWorld:
     # -- cycle de vie ------------------------------------------------------
 
     def reset(self) -> None:
-        """Remet le monde a l'etat initial. Utilise avant chaque rejeu.
+        """Remet le monde a l'etat initial.
 
-        Windows verrouille un fichier SQLite tant que la connexion est
-        ouverte : il faut donc fermer avant de supprimer.
+        NON DESTRUCTIF : on vide les tables, on ne supprime aucun fichier.
+
+        Raison : Windows verrouille un fichier SQLite tant qu'un processus
+        l'a ouvert. Supprimer `ad.db` echoue des qu'un second processus
+        (un autre serveur Streamlit, un script lance en parallele) utilise le
+        meme repertoire. Vider les tables donne exactement le meme resultat
+        sans jamais toucher au fichier.
         """
-        for holder in (getattr(self, "directory", None), getattr(self, "app", None),
-                       getattr(self, "replica", None), getattr(self, "registry", None)):
-            if holder is not None and getattr(holder, "conn", None) is not None:
+        self.directory.reset()
+        self.app.reset()
+        self.replica.reset()
+        self.workstation.reset()
+        self.registry.reset()
+
+        # Les snapshots sont des fichiers, pas des tables : on les supprime,
+        # mais en tolerant l'echec (un autre processus peut les tenir).
+        if self.snapshots_dir.exists():
+            for f in self.snapshots_dir.glob("*.db"):
                 try:
-                    holder.conn.close()
-                except Exception:  # pragma: no cover - fermeture best-effort
+                    f.unlink()
+                except PermissionError:
+                    # Fichier tenu par un autre processus : le registre est
+                    # vide, le fichier orphelin ne sera jamais relu.
                     pass
 
-        for db in (
-            self.internal_dir / "ad.db",
-            self.internal_dir / "bank.db",
-            self.external_dir / "bank_replica.db",
-            self.external_dir / "snapshots.db",
-        ):
-            if db.exists():
-                db.unlink()
-        if self.snapshots_dir.exists():
-            shutil.rmtree(self.snapshots_dir)
-
-        self.directory = Directory(self.internal_dir / "ad.db")
-        self.app = BankApp(self.internal_dir / "bank.db", label="primary")
-        self.replica = BankApp(self.external_dir / "bank_replica.db", label="replica")
-        self.workstation = Workstation()
-        self.registry = SnapshotRegistry(self.external_dir / "snapshots.db")
         self.clock = SimClock()
         self.events.clear()
         self.tx_counter = 0
-        self._seeded = False
-        self.seed()
+        self._seeded = True
 
     def seed(self) -> None:
         self.directory.seed()
@@ -173,7 +170,9 @@ class SimulatedWorld:
     def assets_state(self) -> dict[str, Any]:
         return {
             "workstation": self.workstation.network,
+            "postes": {h: w.network for h, w in self.workstation.workstations.items()},
             "account_jdupont": self.directory.status("jdupont") or "UNKNOWN",
+            "account_mbernard": self.directory.status("mbernard") or "UNKNOWN",
             "app_primary": self.app.service(),
             "app_replica": "ACTIVE" if self.app.traffic_target() == "replica" else "STANDBY",
             "traffic_target": self.app.traffic_target(),

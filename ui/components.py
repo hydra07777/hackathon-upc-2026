@@ -273,6 +273,29 @@ def execution_log(records: list[dict]) -> str:
     return "".join(out)
 
 
+def no_effect_log(records: list[dict]) -> str:
+    """Actions demandees mais sans effet : la cible etait deja dans l'etat vise.
+
+    C'est ce qui montre qu'un agent qui a deja traite un cas ne reapplique pas.
+    """
+    if not records:
+        return '<div class="sent-muted">Aucune action redondante.</div>'
+
+    out = [CSS]
+    for r in records:
+        inc = r.get("incident", "?")
+        out.append(
+            f'<div class="sent-step" style="border-left-color:{COLORS["neutral"]}">'
+            f'<span class="k" style="background:{COLORS["neutral"]}">SANS EFFET</span>'
+            f'<span class="t">{e(r["action"])}</span>'
+            f'<span class="a"> — {e(r["agent"])} · {e(inc)}</span>'
+            f'<div class="dt">{e(r.get("detail", ""))}</div>'
+            f'<div class="dt">avant/après identiques : '
+            f'<code>{e(r.get("before"))}</code></div></div>'
+        )
+    return "".join(out)
+
+
 def approval_card(payload: dict) -> str:
     """Carte de validation humaine."""
     lines = "".join(

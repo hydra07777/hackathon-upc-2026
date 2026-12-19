@@ -38,11 +38,15 @@ class ReadOnlyWorldView:
     def workstation(self) -> dict[str, Any]:
         return dict(self._w.workstation.status())
 
-    def unknown_processes(self) -> list[dict[str, Any]]:
-        return [dict(p) for p in self._w.workstation.unknown_processes()]
+    def workstations(self) -> dict[str, Any]:
+        """Tous les postes, pour les agents qui raisonnent par actif."""
+        return {h: dict(w.status()) for h, w in self._w.workstation.workstations.items()}
 
-    def unknown_hosts(self) -> list[str]:
-        return list(self._w.workstation.unknown_hosts())
+    def unknown_processes(self, hostname: str | None = None) -> list[dict[str, Any]]:
+        return [dict(p) for p in self._w.workstation.unknown_processes(hostname)]
+
+    def unknown_hosts(self, hostname: str | None = None) -> list[str]:
+        return list(self._w.workstation.unknown_hosts(hostname))
 
     # -- annuaire ----------------------------------------------------------
     def user(self, username: str) -> dict[str, Any] | None:
@@ -131,7 +135,6 @@ class BaseAgent(ABC):
 
     def owns_action(self, action: str) -> bool:
         return action in (self.actions or {})
-
     # -- a implementer -----------------------------------------------------
 
     @abstractmethod
@@ -271,7 +274,8 @@ class BaseAgent(ABC):
                 req = self.request_action(
                     ts, action, phase,
                     f"Regle {sig.rule} : {sig.summary}",
-                    {"actor": sig.actor, "rule": sig.rule},
+                    {"actor": sig.actor, "rule": sig.rule,
+                     "host": (sig.data or {}).get("host")},
                 )
                 if req:
                     requests.append(req)

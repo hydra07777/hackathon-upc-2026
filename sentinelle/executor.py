@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .bus import ZoneGateway
+from .idempotence import ActionStateJournal
 from .types import (
     ActionRecord,
     ActionRequest,
@@ -36,6 +37,7 @@ class ActionExecutor:
         self.whitelist = registry.action_whitelist()
         self.records: list[ActionRecord] = []
         self.audit: list[dict[str, Any]] = []
+        self.state_journal = ActionStateJournal(world)
         # Derniere phase executee avec succes : sert a imposer l'ordre du plan.
         self.completed_phases: set[str] = set()
 
@@ -85,7 +87,18 @@ class ActionExecutor:
             return self._record(request, ActionStatus.BLOCKED_APPROVAL, approval,
                                 detail="action irreversible : validation humaine requise")
 
-        # 4. execution reelle
+        # 4. idempotence : une action deja satisfaite ne s'execute pas
+        already, ctx = self.state_journal.already_satisfied(request)
+        if already:
+            return self._record(
+                request, ActionStatus.ALREADY_SATISFIED, approval,
+                before={"state": ctx.get("current")},
+                after={"state": ctx.get("current")},
+                detail=f"AUCUN EFFET : {ctx.get('reason')} "
+                       f"(cle {ctx.get('state_key')})",
+            )
+
+        # 5. execution reelle
         handler = self._handlers.get(request.action)
         if handler is None:
             return self._record(request, ActionStatus.REJECTED_NOT_WHITELISTED, approval,
@@ -95,6 +108,7 @@ class ActionExecutor:
         ok = self._verify_postcondition(postcondition)
 
         self.completed_phases.add(request.phase)
+        self.state_journal.mark_applied(request, ts)
         return self._record(request, ActionStatus.EXECUTED, approval,
                             before=before, after=after,
                             postcondition=postcondition, postcondition_ok=ok)
@@ -134,9 +148,10 @@ class ActionExecutor:
     def _verify_postcondition(self, postcondition: str) -> bool:
         """Relit l'etat reel du monde. Jamais de post-condition crue sur parole."""
         w = self.world
+        fleet = w.workstation
         checks = {
-            "workstation == ISOLATED": w.workstation.network == "ISOLATED",
-            "workstation == CONNECTED": w.workstation.network == "CONNECTED",
+            "workstation == ISOLATED": fleet.isolate_count() > 0,
+            "workstation == CONNECTED": fleet.isolate_count() == 0,
             "account_jdupont == DISABLED": w.directory.status("jdupont") == "DISABLED",
             "app_primary == READONLY": w.app.service() == "READONLY",
             "app_primary == RUNNING": w.app.service() == "RUNNING",
@@ -151,19 +166,57 @@ class ActionExecutor:
     # -- handlers (ecriture reelle) ---------------------------------------
 
     def _isolate_endpoint(self, r: ActionRequest):
-        before = {"workstation": self.world.workstation.network}
-        self.world.workstation.isolate()
-        return before, {"workstation": "ISOLATED"}, "workstation == ISOLATED"
+        host = self._host_for(r)
+        before = {"poste": host, "network": self._ws(host).network if self._ws(host) else "?"}
+        if self._ws(host):
+            self._ws(host).isolate()
+        return before, {"poste": host, "network": "ISOLATED"}, "workstation == ISOLATED"
 
     def _release_endpoint(self, r: ActionRequest):
-        before = {"workstation": self.world.workstation.network}
-        self.world.workstation.reconnect()
-        return before, {"workstation": "CONNECTED"}, "workstation == CONNECTED"
+        host = self._host_for(r)
+        before = {"poste": host, "network": self._ws(host).network if self._ws(host) else "?"}
+        if self._ws(host):
+            self._ws(host).reconnect()
+        return before, {"poste": host, "network": "CONNECTED"}, "workstation == CONNECTED"
 
     def _quarantine(self, r: ActionRequest):
-        before = {"workstation": self.world.workstation.network}
-        self.world.workstation.isolate()
-        return before, {"workstation": "ISOLATED"}, "workstation == ISOLATED"
+        host = self._host_for(r)
+        before = {"poste": host, "network": self._ws(host).network if self._ws(host) else "?"}
+        if self._ws(host):
+            self._ws(host).isolate()
+        return before, {"poste": host, "network": "ISOLATED"}, "workstation == ISOLATED"
+
+    def _ws(self, hostname: str | None):
+        """Poste vise. Sans nom, on prend celui du compte concerne."""
+        fleet = self.world.workstation
+        if hostname and hostname in fleet.workstations:
+            return fleet.get(hostname)
+        return fleet.first()
+
+    def _host_for(self, r: ActionRequest) -> str:
+        """Poste concerne par la demande.
+
+        Trois sources, par ordre de fiabilite :
+        1. le parametre explicite `host` (vient du signal)
+        2. le poste du compte vise (`actor`)
+        3. le premier poste, en dernier recours
+
+        L'ordre compte : sans la resolution par compte, une demande portant
+        sur `mbernard` isolerait le poste de `jdupont`, qui est peut-etre deja
+        isole. L'action serait alors rejetee comme « sans effet » alors que le
+        vrai poste reste connecte.
+        """
+        fleet = self.world.workstation
+        params = r.params or {}
+        host = params.get("host")
+        actor = params.get("actor")
+        if host and host in fleet.workstations:
+            return host
+        if actor:
+            ws = fleet.by_owner(actor)
+            if ws:
+                return ws.hostname
+        return fleet.first().hostname
 
     def _disable_account(self, r: ActionRequest):
         actor = r.params.get("actor") or "jdupont"

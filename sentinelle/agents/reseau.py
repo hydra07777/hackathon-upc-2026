@@ -53,18 +53,18 @@ class ReseauAgent(BaseAgent):
         step = self.trace(ts, "PERCEIVE", "Lecture du poste et des flux",
                           data={"workstation": view.workstation()})
         parent = step.id
-
         for ev in events:
             if ev["kind"] == "process_started" and not ev["data"].get("known", True):
                 s = self.emit_signal(
                     ts, "processus_inhabituel", "workstation",
                     f"Processus inconnu lance : {ev['data'].get('process')}",
                     [f"cmdline: {ev['data'].get('cmdline')}",
-                     f"poste: {view.workstation().get('hostname')}"],
+                     f"poste: {ev['data'].get('host')}"],
                     actor=ev.get("actor"),
                     event_id=ev.get("id"),
                 )
                 if s:
+                    s.data = {**(s.data or {}), "host": ev["data"].get("host")}
                     self.trace(ts, "RULE_EVAL", "Regle processus_inhabituel",
                                detail="processus absent de la liste connue -> signal",
                                data={"rule": "processus_inhabituel", "fired": True},
@@ -99,6 +99,7 @@ class ReseauAgent(BaseAgent):
                     event_id=ev.get("id"),
                 )
                 if s:
+                    s.data = {**(s.data or {}), "host": ev["data"].get("from_host")}
                     self.trace(ts, "RULE_EVAL", "Regle connexion_machine_inconnue",
                                detail="nouvel hote dans le journal de contact -> signal",
                                data={"rule": "connexion_machine_inconnue"},

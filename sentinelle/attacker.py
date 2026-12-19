@@ -50,6 +50,7 @@ class ScriptedAttacker:
         self.seed = seed
         self.rng = random.Random(seed)
         self.victim = "jdupont"
+        self.hostname = "PC-JDUPONT"
         self.target_group = "Domain Admins"
         self.destroy_ratio = 0.08
         self.blocked_at: int | None = None
@@ -59,6 +60,12 @@ class ScriptedAttacker:
         self.rng = random.Random(self.seed)
         self.blocked_at = None
 
+    def target(self, username: str, hostname: str) -> None:
+        """Change la cible de l'attaque. Permet un second incident sur un autre
+        poste et un autre compte : le premier incident ne bloque pas le second."""
+        self.victim = username
+        self.hostname = hostname
+
     def _guard(self, target: str) -> None:
         if target not in ALLOWED_TARGETS:
             raise PermissionError(f"cible hors liste blanche : {target}")
@@ -66,25 +73,36 @@ class ScriptedAttacker:
     # -- etapes ------------------------------------------------------------
 
     def compromise_endpoint(
-        self, clock: SimClock, ws: Workstation, emit
+        self, clock: SimClock, ws, emit
     ) -> AttackStepResult:
         self._guard("workstation")
         ts = clock.now()
-        ws.start_process(ts, "update_helper.exe", "update_helper.exe --silent --persist")
+        target_ws = None
+        if hasattr(ws, "workstations"):
+            target_ws = ws.get(self.hostname)
+        elif getattr(ws, "hostname", None) == self.hostname:
+            target_ws = ws
+        if target_ws is not None:
+            target_ws.start_process(ts, "update_helper.exe", "update_helper.exe --silent --persist")
         emit(ts, "process_started", "workstation", self.victim, {
             "process": "update_helper.exe",
             "cmdline": "update_helper.exe --silent --persist",
             "known": False,
+            "host": self.hostname,
         })
         return AttackStepResult(1, "Compromission du poste", ts, "processus inconnu lance")
 
     def enumerate_directory(
-        self, clock: SimClock, ws: Workstation, directory: Directory, emit
+        self, clock: SimClock, ws, directory: Directory, emit
     ) -> AttackStepResult:
         self._guard("ad")
         ts = clock.now()
         groups = directory.groups_of(self.victim)
-        ws.contact("AD-01")
+        target_ws = None
+        if hasattr(ws, "workstations"):
+            target_ws = ws.get(self.hostname)
+        if target_ws is not None:
+            target_ws.contact("AD-01")
         emit(ts, "directory_queries", "ad", self.victim, {
             "queries": 47,
             "baseline": 3,
@@ -113,39 +131,56 @@ class ScriptedAttacker:
         )
 
     def lateral_to_app(
-        self, clock: SimClock, ws: Workstation, directory: Directory, emit
+        self, clock: SimClock, ws, directory: Directory, emit
     ) -> AttackStepResult:
+        """Mouvement lateral. `ws` peut etre un poste ou la flotte entiere.
+
+        Le monde resiste : un poste isole ne peut pas ouvrir de session, et un
+        compte desactive ne peut pas s'authentifier. C'est ce qui rend le
+        durcissement efficace.
+        """
         self._guard("app_primary")
         ts = clock.now()
-        # Le monde resiste : si le poste est isole, la connexion ne passe pas.
-        if ws.network == "ISOLATED":
+
+        # Resout le poste concerne par CETTE attaque.
+        target_ws = None
+        if hasattr(ws, "workstations"):          # WorkstationFleet
+            target_ws = ws.get(self.hostname)
+        elif getattr(ws, "hostname", None) == self.hostname:
+            target_ws = ws
+        if target_ws is None and hasattr(ws, "get"):
+            target_ws = ws.get(self.hostname)
+
+        if target_ws is not None and target_ws.network == "ISOLATED":
             emit(ts, "blocked_connection", "app_primary", self.victim, {
                 "reason": "poste isole du reseau",
-                "from_host": ws.hostname,
+                "from_host": self.hostname,
             })
             return AttackStepResult(
                 4, "Mouvement lateral", ts, "BLOQUE : poste isole, connexion impossible"
             )
-        # Idem si le compte a ete desactive : l'authentification est refusee.
         if directory.status(self.victim) != "ENABLED":
             emit(ts, "blocked_connection", "app_primary", self.victim, {
                 "reason": "compte desactive",
                 "user": self.victim,
             })
             return AttackStepResult(
-                4, "Mouvement lateral", ts, "BLOQUE : compte desactive, authentification refusee"
+                4, "Mouvement lateral", ts,
+                "BLOQUE : compte desactive, authentification refusee"
             )
 
-        ws.contact("APP-01")
+        if target_ws is not None:
+            target_ws.contact("APP-01")
         session_id = f"sess-{self.rng.randrange(10**8):08d}"
         directory.open_session(session_id, self.victim, ts)
         emit(ts, "auth_to_app", "app_primary", self.victim, {
             "session": session_id,
             "privileged": directory.is_privileged(self.victim),
-            "from_host": ws.hostname,
+            "from_host": self.hostname,
         })
         return AttackStepResult(
-            4, "Mouvement lateral", ts, f"connexion a l'application avec droits eleves ({session_id})"
+            4, "Mouvement lateral", ts,
+            f"connexion a l'application avec droits eleves ({session_id})"
         )
 
     def destroy_app(

@@ -84,6 +84,7 @@ class StepKind(str, Enum):
 
 class ActionStatus(str, Enum):
     EXECUTED = "EXECUTED"
+    ALREADY_SATISFIED = "ALREADY_SATISFIED"
     REJECTED_UNSIGNED = "REJECTED_UNSIGNED"
     REJECTED_NOT_WHITELISTED = "REJECTED_NOT_WHITELISTED"
     BLOCKED_PHASE_ORDER = "BLOCKED_PHASE_ORDER"
@@ -171,6 +172,7 @@ class Signal:
     evidence: list[str] = field(default_factory=list)
     actor: str | None = None
     event_id: str | None = None
+    data: dict[str, Any] = field(default_factory=dict)
     sig: str = ""
     id: str = field(default_factory=lambda: new_id("sg"))
 
@@ -187,6 +189,7 @@ class Signal:
             "evidence": self.evidence,
             "actor": self.actor,
             "event_id": self.event_id,
+            "data": self.data,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -208,6 +211,7 @@ class Signal:
             evidence=list(d.get("evidence", [])),
             actor=d.get("actor"),
             event_id=d.get("event_id"),
+            data=dict(d.get("data", {})),
             sig=d.get("sig", ""),
             id=d.get("id", new_id("sg")),
         )

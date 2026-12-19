@@ -77,8 +77,25 @@ class SentinelleGraph:
         self.gateway = gateway
         self.llm = llm
         self.view = ReadOnlyWorldView(world)
-        self._seen_signals: list = []
+        # Signaux memorises PAR FIL. Deux incidents qui tournent en meme temps
+        # ne doivent pas se melanger : chacun a sa fenetre de correlation.
+        self._seen_by_thread: dict[str, list] = {}
         self.compiled = self._build()
+
+    # ------------------------------------------------------------------
+    # Signaux par fil
+    # ------------------------------------------------------------------
+
+    def _thread_signals(self, thread_id: str) -> list:
+        return self._seen_by_thread.setdefault(thread_id, [])
+
+    def _current_thread(self) -> str:
+        """Fil du cycle en cours. Pose par `run_until_interrupt`."""
+        return getattr(self, "_active_thread", "__defaut__")
+
+    def reset_cycle(self, thread_id: str | None = None) -> None:
+        """Vide les signaux memorises pour un fil donne."""
+        self._seen_by_thread[self._current_thread() if thread_id is None else thread_id] = []
 
     # ------------------------------------------------------------------
     # Construction
@@ -213,7 +230,7 @@ class SentinelleGraph:
                 self.gateway.sign_signal(s)
                 if self.gateway.push_signal(s, agent.agent_id):
                     signals.append(s.to_dict())
-                    self._seen_signals.append(s)
+                    self._thread_signals(self._current_thread()).append(s)
             for st in agent.take_steps():
                 steps.append(st.to_dict())
 
@@ -247,7 +264,7 @@ class SentinelleGraph:
 
     def _signals_to_dicts(self, state: SentinelleState):
         """Signaux de la fenetre courante ET des cycles precedents."""
-        return [s.to_dict() for s in self._seen_signals]
+        return [s.to_dict() for s in self._thread_signals(self._current_thread())]
 
     def n_score(self, state: SentinelleState) -> dict:
         """Calcule le score de gravite et son detail justificatif."""
@@ -471,7 +488,7 @@ class SentinelleGraph:
 
     def _first_anomaly_ts(self) -> float:
         """Premier acces anormal a l'application : c'est la borne du choix."""
-        for s in self._seen_signals:
+        for s in self._thread_signals(self._current_thread()):
             if s.rule in ("auth_inhabituelle_app", "connexion_machine_inconnue",
                           "suppression_massive"):
                 return s.ts
@@ -580,7 +597,7 @@ class SentinelleGraph:
                 "reasoning": self._append(state, steps)}
 
     def _incident_ts(self) -> float:
-        for s in reversed(self._seen_signals):
+        for s in reversed(self._thread_signals(self._current_thread())):
             if s.rule == "suppression_massive":
                 return s.ts
         return self.world.clock.now()
@@ -627,7 +644,7 @@ class SentinelleGraph:
         C'est ce qui distingue une vraie adaptation d'une mise en scene : la
         proposition est derivee de la trace du premier incident.
         """
-        for s in self._seen_signals:
+        for s in self._thread_signals(self._current_thread()):
             if s.action_level == "surveillance" and s.rule in self.config_store.current.rules:
                 return {
                     s.rule: {"action": "reversible"},
@@ -723,11 +740,13 @@ class SentinelleGraph:
     # Pilotage
     # ------------------------------------------------------------------
 
-    def reset_cycle(self) -> None:
-        """Vide les signaux memorises entre deux cycles."""
-        self._seen_signals.clear()
-
     def run_until_interrupt(self, thread_id: str, events: list[dict] | None = None) -> dict:
+        """Lance un cycle sur le fil donne.
+
+        Le fil actif est pose avant l'invocation : tous les noeuds lisent les
+        signaux de CE fil, pas ceux d'un autre incident qui tourne en parallele.
+        """
+        self._active_thread = thread_id
         config = {"configurable": {"thread_id": thread_id}}
         result = self.compiled.invoke(
             {"events": events or [], "security_version": self.config_store.current.version},
@@ -738,8 +757,13 @@ class SentinelleGraph:
     def resume(self, thread_id: str, approved: bool) -> dict:
         from langgraph.types import Command
 
+        self._active_thread = thread_id
         config = {"configurable": {"thread_id": thread_id}}
         return self.compiled.invoke(Command(resume=approved), config=config)
+
+    def reset_cycle_for(self, thread_id: str) -> None:
+        """Vide les signaux du fil donne avant un nouveau cycle."""
+        self._seen_by_thread[thread_id] = []
 
     def pending_interrupt(self, thread_id: str) -> Any:
         config = {"configurable": {"thread_id": thread_id}}
