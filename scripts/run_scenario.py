@@ -90,7 +90,8 @@ def main() -> int:
         lambda: attacker.enumerate_directory(world.clock, world.workstation, world.directory, world.emit),
         lambda: attacker.escalate_privileges(world.clock, world.directory, world.emit),
         lambda: attacker.lateral_to_app(world.clock, world.workstation, world.directory, world.emit),
-        lambda: attacker.destroy_app(world.clock, world.app, world.emit),
+        lambda: attacker.destroy_app(world.clock, world.app, world.emit,
+                                     directory=world.directory),
     ]
 
     thread = "incident-1"

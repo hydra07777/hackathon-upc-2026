@@ -64,7 +64,14 @@ def score(
         }
 
     # Le groupe le plus alarmant porte le score : c'est l'acteur qu'on traite.
-    actor, actor_signals = max(groups.items(), key=lambda kv: len(kv[1]))
+    # On compare le nombre d'AGENTS distincts, pas le nombre de signaux : un
+    # agent qui emet trois signaux n'est pas plus alarmant qu'un agent qui en
+    # emet un. C'est la correlation inter-agents qui fait monter le score.
+    def group_rank(kv) -> tuple[int, int]:
+        sigs = kv[1]
+        return (len({s.agent for s in sigs}), len(sigs))
+
+    actor, actor_signals = max(groups.items(), key=group_rank)
     agents = sorted({s.agent for s in actor_signals})
     rules = sorted({s.rule for s in actor_signals})
 

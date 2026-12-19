@@ -1,0 +1,82 @@
+version: v1
+
+# REFERENCE v1. Ne jamais modifier ce fichier.
+#
+# `config/security_config.yaml` est le fichier VIVANT : le durcissement y ecrit
+# la v2. `ConfigStore.reset()` recopie cette reference pour revenir a l'etat
+# initial. Sans cette separation, un reset depuis un disque deja en v2
+# resterait en v2.
+
+# Seuils de la formule de gravite (voir orchestrator/scoring.py).
+thresholds:
+  reversible: 40     # >= 40 : mesures reversibles automatiques
+  irreversible: 70   # >  70 : actions irreversibles, validation humaine
+
+# Poids de la formule : score = w_corr*corr + w_crit*crit + w_sens*sens
+weights:
+  correlation: 0.40
+  criticite: 0.35
+  sensibilite: 0.25
+
+# Nombre d'agents actifs utilise pour normaliser la correlation.
+correlation_norm: 4
+
+# Criticite (cout d'indisponibilite) et sensibilite des donnees, par actif.
+# Calibrees pour reproduire la narration du cas : etape 3 sous le seuil,
+# etape 4 entre 40 et 70, etape 5 au-dessus de 70.
+assets:
+  workstation: {criticite: 20, sensibilite: 20}
+  ad:          {criticite: 30, sensibilite: 30}
+  app_primary: {criticite: 70, sensibilite: 70}
+
+# Fenetre de correlation (secondes simulees) sur un meme acteur.
+correlation_window_s: 300
+
+# Regles de detection. `action` = ce que la regle declenche quand elle est
+# satisfaite. C'est ce champ que le durcissement modifie.
+rules:
+  processus_inhabituel:
+    agent: reseau
+    asset: workstation
+    severity: low
+    action: surveillance
+  requetes_annuaire_en_pic:
+    agent: reseau
+    asset: ad
+    severity: low
+    action: surveillance
+  group_change_on_standard_account:
+    agent: donnees
+    asset: ad
+    severity: medium
+    action: surveillance
+  auth_inhabituelle_app:
+    agent: donnees
+    asset: app_primary
+    severity: high
+    action: reversible
+  connexion_machine_inconnue:
+    agent: reseau
+    asset: app_primary
+    severity: high
+    action: reversible
+  suppression_massive:
+    agent: donnees
+    asset: app_primary
+    severity: critical
+    action: irreversible
+  ecart_soldes:
+    agent: argent
+    asset: app_primary
+    severity: high
+    action: irreversible
+  transaction_anormale:
+    agent: argent
+    asset: app_primary
+    severity: high
+    action: reversible
+
+# Politique de snapshot.
+snapshots:
+  interval_s: 300
+  safety_margin_s: 30

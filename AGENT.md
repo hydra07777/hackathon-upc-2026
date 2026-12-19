@@ -136,7 +136,7 @@ valide. Un plugin mal formé est refusé au démarrage.
 - registre de snapshots en ajout seul, chaîne de hash, `choose_clean_snapshot`
 - durcissement v1 → v2 dérivé de la trace, rechargement à chaud
 - couche LLM à 3 backends avec repli automatique
-- 28 tests verts
+- 29 tests verts
 - 3 scripts de démonstration sans interface
 
 **Pas fait :**

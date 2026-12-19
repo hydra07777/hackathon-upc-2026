@@ -1,4 +1,4 @@
-version: v1
+version: v2
 thresholds:
   reversible: 40
   irreversible: 70
@@ -23,12 +23,12 @@ rules:
     agent: reseau
     asset: workstation
     severity: low
-    action: surveillance
+    action: reversible
   requetes_annuaire_en_pic:
     agent: reseau
     asset: ad
     severity: low
-    action: surveillance
+    action: reversible
   group_change_on_standard_account:
     agent: donnees
     asset: ad

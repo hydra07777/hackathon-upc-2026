@@ -318,7 +318,7 @@ aucune bascule nécessaire.**
 
 ## 10. Ce qui est vérifié par les tests
 
-28 tests, tous verts. Ils correspondent aux cas du document de conception.
+29 tests, tous verts. Ils correspondent aux cas du document de conception.
 
 | Cas | Ce qui est vérifié |
 |---|---|
@@ -462,5 +462,5 @@ scripts/
   sim_detection.py      la détection et le durcissement
   run_scenario.py       le scénario complet
 tests/
-  test_cas_principal.py 28 tests
+  test_cas_principal.py 29 tests
 ```

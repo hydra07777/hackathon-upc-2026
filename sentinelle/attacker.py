@@ -117,6 +117,25 @@ class ScriptedAttacker:
     ) -> AttackStepResult:
         self._guard("app_primary")
         ts = clock.now()
+        # Le monde resiste : si le poste est isole, la connexion ne passe pas.
+        if ws.network == "ISOLATED":
+            emit(ts, "blocked_connection", "app_primary", self.victim, {
+                "reason": "poste isole du reseau",
+                "from_host": ws.hostname,
+            })
+            return AttackStepResult(
+                4, "Mouvement lateral", ts, "BLOQUE : poste isole, connexion impossible"
+            )
+        # Idem si le compte a ete desactive : l'authentification est refusee.
+        if directory.status(self.victim) != "ENABLED":
+            emit(ts, "blocked_connection", "app_primary", self.victim, {
+                "reason": "compte desactive",
+                "user": self.victim,
+            })
+            return AttackStepResult(
+                4, "Mouvement lateral", ts, "BLOQUE : compte desactive, authentification refusee"
+            )
+
         ws.contact("APP-01")
         session_id = f"sess-{self.rng.randrange(10**8):08d}"
         directory.open_session(session_id, self.victim, ts)
@@ -130,10 +149,27 @@ class ScriptedAttacker:
         )
 
     def destroy_app(
-        self, clock: SimClock, app: BankApp, emit, ratio: float | None = None
+        self, clock: SimClock, app: BankApp, emit, ratio: float | None = None,
+        directory: Directory | None = None,
     ) -> AttackStepResult:
+        """Detruit la base. Exige une session active : sans session, pas d'acces.
+
+        C'est ce qui rend le durcissement efficace : en isolant le poste et en
+        desactivant le compte AVANT le mouvement lateral, l'attaquant n'obtient
+        jamais de session, donc jamais d'acces a la base.
+        """
         self._guard("app_primary")
         ts = clock.now()
+
+        if directory is not None and not directory.active_sessions(self.victim):
+            emit(ts, "blocked_destruction", "app_primary", self.victim, {
+                "reason": "aucune session active : pas d'acces a la base",
+            })
+            return AttackStepResult(
+                5, "Destruction de l'application", ts,
+                "BLOQUE : aucune session active, acces a la base refuse"
+            )
+
         r = ratio if ratio is not None else self.destroy_ratio
         touched = app.destroy(r, self.rng)
         emit(ts, "mass_deletion", "app_primary", self.victim, {

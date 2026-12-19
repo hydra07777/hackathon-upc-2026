@@ -120,6 +120,17 @@ class BaseAgent(ABC):
     def __init__(self, config):
         self.config = config
         self._steps: list[ReasoningStep] = []
+        # Pose par le registre a l'enregistrement. Permet la DELEGATION : un
+        # agent peut demander une action declaree par un autre, comme l'agent
+        # identite qui demande au reseau d'isoler un poste. La liste blanche
+        # reste la seule porte : une action que personne ne declare est refusee.
+        self._registry = None
+
+    def set_registry(self, registry) -> None:
+        self._registry = registry
+
+    def owns_action(self, action: str) -> bool:
+        return action in (self.actions or {})
 
     # -- a implementer -----------------------------------------------------
 
@@ -186,11 +197,31 @@ class BaseAgent(ABC):
     ) -> ActionRequest | None:
         """Demande une action. Elle n'est pas executee ici.
 
-        Une action que l'agent n'a pas declaree est refusee avant meme d'etre
-        signee : l'agent ne peut pas elargir ses propres pouvoirs.
+        Une action que PERSONNE ne declare est refusee avant meme d'etre
+        signee : un agent ne peut pas elargir les pouvoirs du systeme.
+
+        La delegation est permise, mais UNIQUEMENT pour les actions reversibles :
+        un agent peut demander a un autre d'isoler un poste ou de desactiver un
+        compte. Une action irreversible (bascule, restauration, rattrapage) ne
+        peut etre demandee que par l'agent qui la possede. Sinon un agent
+        peripherique pourrait declencher une bascule, ce qui est exactement le
+        genre de privilege qu'on ne veut pas voir circuler.
         """
-        if action not in self.actions:
+        owner = None
+        if self.owns_action(action):
+            owner = self.agent_id
+        elif self._registry is not None:
+            spec = None
+            for agent in self._registry.all():
+                if agent.owns_action(action):
+                    owner = agent.agent_id
+                    spec = agent.actions[action]
+                    break
+            if spec is not None and not spec.get("reversible", True):
+                owner = None     # irreversible : pas de delegation
+        if owner is None:
             return None
+
         p = phase.value if isinstance(phase, Phase) else str(phase)
         return ActionRequest(
             ts=ts,
@@ -198,7 +229,7 @@ class BaseAgent(ABC):
             action=action,
             phase=p,
             reason=reason,
-            params=params or {},
+            params={**(params or {}), "owner": owner},
             origin=origin,
         )
 
@@ -233,15 +264,28 @@ class BaseAgent(ABC):
             for action in self.rule_actions.get(sig.rule, []):
                 if action in seen:
                     continue
+                phase = self.action_phase(action)
+                if phase is None:
+                    continue
                 seen.add(action)
                 req = self.request_action(
-                    ts, action, self.actions[action]["phase"],
+                    ts, action, phase,
                     f"Regle {sig.rule} : {sig.summary}",
                     {"actor": sig.actor, "rule": sig.rule},
                 )
                 if req:
                     requests.append(req)
         return requests
+
+    def action_phase(self, action: str) -> str | None:
+        """Phase d'une action, qu'elle soit a cet agent ou a un autre."""
+        if self.owns_action(action):
+            return self.actions[action]["phase"]
+        if self._registry is not None:
+            for agent in self._registry.all():
+                if agent.owns_action(action):
+                    return agent.actions[action]["phase"]
+        return None
 
     def manifest(self) -> dict[str, Any]:
         return {

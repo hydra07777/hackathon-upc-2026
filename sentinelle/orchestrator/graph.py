@@ -273,20 +273,42 @@ class SentinelleGraph:
         }
 
     def route(self, state: SentinelleState) -> Literal["surveillance", "reversible", "irreversible"]:
-        return state.get("decision", "surveillance")
+        """Choisit la suite selon le score ET selon les regles declenchantes.
+
+        Une regle marquee `reversible` dans la configuration doit declencher
+        ses actions immediatement, meme si le score global reste sous le
+        seuil : c'est tout l'interet du durcissement. Sans cette condition,
+        durcir une regle ne changerait rien tant que le score ne monte pas.
+        """
+        if state.get("decision") in ("reversible", "irreversible"):
+            return state["decision"]
+        for s in self._signals_to_dicts(state):
+            if s.get("action_level") in ("reversible", "irreversible"):
+                return "reversible"
+        return "surveillance"
 
     def route_after_contain(self, state: SentinelleState) -> Literal["recover", "done"]:
         """Decide si la reprise doit partir.
 
-        Elle ne part qu'une fois. Aux cycles suivants, l'incident est deja
-        contenu et le service est retabli : refaire une restauration ou une
-        bascule serait une double bascule, c'est-a-dire un incident en soi.
+        Elle ne part que si des donnees sont reellement perdues. Contenir sans
+        dommage ne justifie ni restauration ni bascule : ce serait une double
+        bascule, c'est-a-dire un incident en soi. C'est ce qui rend le
+        durcissement demonstrable : bloque tot, donc aucune reprise.
         """
-        if self.executor.chosen_snapshot is not None:
+        if self.executor.chosen_snapshot is not None or state.get("snapshot_id"):
             return "done"
-        if state.get("snapshot_id"):
-            return "done"
-        return "recover"
+        if state.get("decision") == "irreversible":
+            return "recover"
+        if self._damage_detected():
+            return "recover"
+        return "done"
+
+    def _damage_detected(self) -> bool:
+        """Perte de donnees reelle, lue dans le monde."""
+        from ..world.bankapp import N_ACCOUNTS
+
+        return (self.world.app.account_count() < N_ACCOUNTS
+                or self.world.app.corrupted_count() > 0)
 
     # -- reponse -----------------------------------------------------------
 
@@ -368,7 +390,11 @@ class SentinelleGraph:
         }
 
     def n_rotate(self, state: SentinelleState) -> dict:
-        """Rotation des secrets. Jamais apres la bascule."""
+        """Rotation des secrets et revocation des sessions. Jamais apres la bascule.
+
+        C'est ici que la session de l'attaquant est coupee : le confinement a
+        bloque l'acces, la rotation invalide ce qui existait deja.
+        """
         ts = self.world.clock.now()
         detail = state.get("score_detail", {})
         actor = detail.get("actor")
@@ -382,10 +408,17 @@ class SentinelleGraph:
             )
             if r:
                 requests.append(r)
+            r = agent.request_action(
+                ts, "revoke_sessions", Phase.ROTATE,
+                "Revocation des sessions ouvertes par le compte compromis",
+                {"actor": actor},
+            )
+            if r:
+                requests.append(r)
 
         executed, blocked = self._run_requests(state, requests)
         steps = [self._step(
-            state, "ACT", "donnees", "Rotation des secrets du compte compromis",
+            state, "ACT", "donnees", "Rotation des secrets et revocation des sessions",
             detail="les anciens jetons sont rejetes : c'est la pre-condition de la bascule",
             data={"actor": actor},
         )]

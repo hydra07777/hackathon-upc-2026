@@ -30,9 +30,16 @@ class DonneesAgent(BaseAgent):
     ]
 
     rule_actions = {
-        "auth_inhabituelle_app": ["disable_account", "revoke_sessions", "set_readonly"],
+        # La revocation des sessions est une mesure de la phase ROTATE, pas du
+        # confinement : la retirer avant la fin de l'attaque supprimerait la
+        # session que l'attaquant utilise, et l'etape 5 ne pourrait plus avoir
+        # lieu. Or le cas principal a besoin d'une vraie perte de donnees pour
+        # que la resilience serve a quelque chose.
+        "auth_inhabituelle_app": ["disable_account", "set_readonly"],
         # Apres durcissement : c'est cette regle qui bloque l'attaque a l'etape 3.
-        "group_change_on_standard_account": ["disable_account", "revoke_sessions"],
+        # L'isolation du poste coupe le mouvement lateral, la desactivation du
+        # compte refuse l'authentification : les deux barrieres sont necessaires.
+        "group_change_on_standard_account": ["isolate_endpoint", "disable_account"],
         "honeytoken_usage": ["disable_account", "revoke_sessions", "set_readonly"],
     }
 
@@ -43,7 +50,7 @@ class DonneesAgent(BaseAgent):
             "description": "Desactive le compte. Reversible.",
         },
         "revoke_sessions": {
-            "phase": "CONTAIN",
+            "phase": "ROTATE",
             "reversible": True,
             "description": "Revoque les sessions actives. Reversible.",
         },

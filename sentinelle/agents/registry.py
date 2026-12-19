@@ -70,6 +70,8 @@ class AgentRegistry:
                 return
 
         self.agents[agent_id] = instance
+        for agent in self.agents.values():
+            agent.set_registry(self)
 
     # -- acces -------------------------------------------------------------
 

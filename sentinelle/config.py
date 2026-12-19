@@ -93,10 +93,20 @@ class SecurityConfig:
 
 
 class ConfigStore:
-    """Charge, versionne et recharge a chaud la configuration de securite."""
+    """Charge, versionne et recharge a chaud la configuration de securite.
 
-    def __init__(self, path: Path | None = None):
+    Deux fichiers :
+    - `config/security_config.yaml`  : la configuration VIVANTE, que le
+      durcissement modifie (v1 -> v2)
+    - `config/security_config.v1.yaml` : la REFERENCE v1, jamais modifiee
+
+    `reset()` recopie la reference dans le fichier vivant. Sans cette
+    separation, un reset depuis un disque deja en v2 resterait en v2.
+    """
+
+    def __init__(self, path: Path | None = None, reference: Path | None = None):
         self.path = Path(path) if path else CONFIG_DIR / "security_config.yaml"
+        self.reference = Path(reference) if reference else CONFIG_DIR / "security_config.v1.yaml"
         self._current = self._load(self.path)
         self._history: list[SecurityConfig] = [self._current]
 
@@ -131,9 +141,17 @@ class ConfigStore:
         return self._current
 
     def reset(self, version: str = "v1") -> SecurityConfig:
-        """Revient a l'etat initial (utile pour rejouer l'attaque)."""
-        original = self._history[0]
-        original.save(self.path)
+        """Revient a la reference v1, quoi qu'il y ait eu sur le disque."""
+        if self.reference.exists():
+            data = yaml.safe_load(self.reference.read_text(encoding="utf-8"))
+            data["version"] = version
+            self.path.write_text(
+                yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+            )
+        else:
+            # Pas de reference : on repart de la premiere version chargee.
+            original = self._history[0]
+            original.save(self.path)
         self._current = self._load(self.path)
         self._history = [self._current]
         return self._current

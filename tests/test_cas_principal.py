@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -26,13 +27,20 @@ from sentinelle.types import ActionRequest, Phase
 
 
 @pytest.fixture
-def store(tmp_path, monkeypatch):
-    """Un ConfigStore isole par test : jamais de pollution du fichier reel."""
-    import sentinelle.config as cfg_module
+def store(tmp_path):
+    """Un ConfigStore isole par test.
 
+    On part TOUJOURS d'une copie v1 de reference, jamais du fichier reel du
+    projet : sinon un test qui ecrit une v2 (ou une session d'interface qui a
+    durci la configuration) fait echouer les tests suivants.
+    """
     src = Path(__file__).resolve().parent.parent / "config" / "security_config.yaml"
+    data = yaml.safe_load(src.read_text(encoding="utf-8"))
+    data["version"] = "v1"
+    data["rules"]["group_change_on_standard_account"]["action"] = "surveillance"
     dst = tmp_path / "security_config.yaml"
-    dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    dst.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
     s = ConfigStore(dst)
     yield s
     s.reset()
@@ -119,10 +127,21 @@ def test_action_non_signee_rejetee(stack):
     assert rec.status == "REJECTED_UNSIGNED"
 
 
-def test_agent_ne_peut_pas_declarer_une_action_quil_ne_possede_pas(stack):
+def test_agent_ne_peut_pas_declarer_une_action_inconnue(stack):
+    """Une action que personne ne declare est refusee, meme signee."""
     agent = stack["registry"].get("reseau")
-    req = agent.request_action(0.0, "failover_to_replica", Phase.FAILOVER, "test")
-    assert req is None
+    assert agent.request_action(0.0, "detruire_le_monde", Phase.CONTAIN, "test") is None
+    assert agent.request_action(0.0, "failover_to_replica", Phase.FAILOVER, "test") is None
+
+
+def test_delegation_autorisee_avec_proprietaire_trace(stack):
+    """Un agent peut demander une action d'un autre : la delegation porte le
+    nom du proprietaire, et la liste blanche reste la seule porte."""
+    donnees = stack["registry"].get("donnees")
+    req = donnees.request_action(0.0, "isolate_endpoint", Phase.CONTAIN, "test")
+    assert req is not None
+    assert req.params["owner"] == "reseau"
+    assert req.agent == "donnees"
 
 
 # --------------------------------------------------------------------------
@@ -361,9 +380,14 @@ def test_llm_desactive_ne_fait_aucun_appel(stack):
     assert call.output == "rapport deterministe"
 
 
-def test_llm_repli_sur_template_si_fournisseur_indisponible(tmp_path):
-    """Sans cle API ni modele local, la chaine doit aboutir au template."""
-    llm = LLMGateway(enabled=True)
+def test_llm_repli_sur_template_si_fournisseur_indisponible(monkeypatch):
+    """Sans cle API ni modele local, la chaine doit aboutir au template.
+
+    On desactive le chargement du .env ET on retire la cle de l'environnement :
+    le test ne doit dependre ni du .env de la machine, ni de ses variables.
+    """
+    monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
+    llm = LLMGateway(enabled=True, load_env=False)
     call = llm.run("report", "prompt", lambda: "rapport deterministe")
     assert call.provider == "template"
     assert call.output == "rapport deterministe"
@@ -471,6 +495,8 @@ def test_boucle_complete_attaque_confinement_reprise(stack):
         lambda: attacker.enumerate_directory(world.clock, world.workstation, world.directory, world.emit),
         lambda: attacker.escalate_privileges(world.clock, world.directory, world.emit),
         lambda: attacker.lateral_to_app(world.clock, world.workstation, world.directory, world.emit),
+        lambda: attacker.destroy_app(world.clock, world.app, world.emit,
+                                     directory=world.directory),
     ]):
         if i > 0:
             world.clock.advance(STEP_DELAYS_S[i])

@@ -92,13 +92,16 @@ class LLMUnavailable(RuntimeError):
 class LLMGateway:
     """Appelle un modele en suivant la chaine de repli de la tache."""
 
-    def __init__(self, path: Path | None = None, enabled: bool = True):
+    def __init__(self, path: Path | None = None, enabled: bool = True,
+                 load_env: bool = True):
         self.path = Path(path) if path else CONFIG_PATH
         self.cfg = yaml.safe_load(self.path.read_text(encoding="utf-8"))
         self.enabled = enabled
         self.calls: list[LLMCall] = []
         self._clients: dict[str, Any] = {}
-        self.env_loaded = load_dotenv()
+        # `load_env=False` permet aux tests d'isoler la couche de l'environnement
+        # reel de la machine, sans monkeypatcher ce que le .env remet ensuite.
+        self.env_loaded = load_dotenv() if load_env else False
         self.config_warnings: list[str] = self._check_config()
 
     # -- diagnostic de configuration --------------------------------------
