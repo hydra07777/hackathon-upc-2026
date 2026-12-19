@@ -32,7 +32,7 @@ class DonneesAgent(BaseAgent):
         # Changements de groupe deja enquetes. Sans cette memoire, l'agent
         # re-enquete le meme changement a chaque cycle, ce qui noie la trace
         # sous des doublons.
-        self._investigated: set[int] = set()
+        self._investigated: set = set()
 
     rules = [
         "group_change_on_standard_account",
@@ -95,23 +95,35 @@ class DonneesAgent(BaseAgent):
         # Un changement vers un groupe privilegie n'est PAS une alerte en soi :
         # un administrateur legitime le fait tous les jours. L'agent ouvre donc
         # une ENQUETE : il pose des questions au monde avant de conclure.
-        for change in view.change_log(since=0.0):
-            user = change["username"]
-            group = change["group_name"]
-            if group not in PRIVILEGED_GROUPS or user in BASELINE_ADMINS:
+        #
+        # Source : l'EVENEMENT `group_changed`, pas une relecture de la base.
+        # Un agent qui interroge directement la base contourne le flux
+        # d'evenements : il verrait l'etat, mais pas ce qui vient de se passer.
+        for ev in events:
+            if ev["kind"] != "group_changed":
+                continue
+            data = ev.get("data") or {}
+            user = data.get("user") or ev.get("actor")
+            group = data.get("group")
+            if not user or group not in PRIVILEGED_GROUPS or user in BASELINE_ADMINS:
                 continue
 
             # Un changement deja enquete n'est pas re-enquete : l'agent a deja
             # rendu son verdict, le refaire n'apporterait rien.
-            change_id = change.get("id")
-            if change_id is not None and change_id in self._investigated:
+            if ev.get("id") in self._investigated:
                 continue
 
+            change = {
+                "id": ev.get("id"),
+                "username": user,
+                "group_name": group,
+                "ticket": data.get("ticket"),
+                "ts": ev.get("ts", ts),
+            }
             inv = self._investigate_group_change(view, change, ts, parent)
             if inv is None:
                 continue
-            if change_id is not None:
-                self._investigated.add(change_id)
+            self._investigated.add(ev.get("id"))
 
             if inv.suspicious:
                 s = self.emit_signal(
@@ -133,6 +145,7 @@ class DonneesAgent(BaseAgent):
                 )
 
         self._sense_events(view, events, ts, parent, signals)
+        self._sense_blocked(view, events, ts, parent, signals)
         return signals
 
     def _investigate_group_change(self, view: ReadOnlyWorldView, change: dict,
@@ -298,3 +311,31 @@ class DonneesAgent(BaseAgent):
                                detail="compte appat utilise -> score maximal",
                                data={"rule": "honeytoken_usage"}, parent_id=parent)
                     signals.append(s)
+
+    def _sense_blocked(self, view: ReadOnlyWorldView, events: list[dict[str, Any]],
+                       ts: float, parent: str, signals: list[Signal]) -> None:
+        """L'attaque a ete bloquee par le monde : il faut le DIRE.
+
+        Sans ce signal, un operateur voit l'attaque s'arreter sans savoir
+        pourquoi. C'est le reproche le plus grave qu'on puisse faire a un
+        systeme de securite : il agit, mais ne rend pas compte.
+        """
+        for ev in events:
+            if ev["kind"] not in ("blocked_connection", "blocked_destruction"):
+                continue
+            reason = (ev.get("data") or {}).get("reason", "raison inconnue")
+            s = self.emit_signal(
+                ts, "attaque_bloquee", ev.get("asset", "app_primary"),
+                f"Attaque bloquee par le systeme : {reason}",
+                [f"type : {ev['kind']}", f"raison : {reason}",
+                 f"acteur : {ev.get('actor', '?')}"],
+                actor=ev.get("actor"),
+                event_id=ev.get("id"),
+            )
+            if s:
+                s.data = {**(s.data or {}), "host": (ev.get("data") or {}).get("from_host")}
+                self.trace(ts, "VERIFY", "Tentative d'attaque bloquee",
+                           detail=f"{reason} — c'est le confinement qui a fonctionne",
+                           data={"kind": ev["kind"], "reason": reason},
+                           parent_id=parent)
+                signals.append(s)

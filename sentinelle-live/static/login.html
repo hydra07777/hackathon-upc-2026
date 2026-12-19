@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion — Sentinelle</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body data-page="login">
+  <header class="site-header">
+    <div id="status-banner" class="status-banner is-checking" role="status" aria-live="polite">Vérification…</div>
+  </header>
+  <main class="page login-page">
+    <h1>Connexion</h1>
+    <p class="lead">Accès à la banque fictive Sentinelle.</p>
+    <section class="panel">
+      <form id="login-form" novalidate>
+        <label for="username">Utilisateur</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">Mot de passe</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-message" class="message error" hidden></p>
+        <button type="submit">Se connecter</button>
+      </form>
+    </section>
+  </main>
+  <footer class="footer">Simulation locale — données fictives — aucun paiement réel.</footer>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

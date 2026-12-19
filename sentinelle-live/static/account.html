@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compte — Sentinelle</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2312324d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body data-page="account">
+  <header class="site-header">
+    <div id="status-banner" class="status-banner is-checking" role="status" aria-live="polite">Vérification…</div>
+    <div class="topbar">
+      <a class="brand" href="/">Sentinelle</a>
+      <nav class="nav">
+        <a href="/">Tableau de bord</a>
+        <a href="/clients.html">Clients</a>
+        <a id="admin-link" href="/admin.html" hidden>Administration</a>
+        <span id="identity" class="identity"></span>
+        <button id="logout-button" class="link-button" type="button" hidden>Déconnexion</button>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <p class="back"><a href="/clients.html">Retour aux clients</a></p>
+    <h1 id="account-title">Compte</h1>
+    <p id="account-holder" class="lead"></p>
+    <p id="account-balance" class="balance"></p>
+    <p id="page-error" class="message error" hidden></p>
+
+    <section class="panel">
+      <h2>Nouvelle transaction</h2>
+      <form id="transaction-form" hidden novalidate>
+        <label for="tx-type">Type</label>
+        <select id="tx-type" name="type">
+          <option value="deposit">Dépôt</option>
+          <option value="withdrawal">Retrait</option>
+          <option value="transfer">Virement</option>
+        </select>
+
+        <label for="tx-amount">Montant (USD)</label>
+        <input id="tx-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="25,50" required>
+        <p class="hint" id="amount-hint">Exemple : 25,50 pour 25 dollars et 50 cents (2&nbsp;550 centimes).</p>
+
+        <div id="transfer-fields" hidden>
+          <label for="tx-target">Compte destinataire</label>
+          <select id="tx-target" name="to_account_id"></select>
+        </div>
+
+        <p id="form-message" class="message" hidden></p>
+        <button type="submit">Enregistrer la transaction</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Historique</h2>
+      <div id="history"></div>
+    </section>
+  </main>
+  <footer class="footer">Simulation locale — données fictives — aucun paiement réel.</footer>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

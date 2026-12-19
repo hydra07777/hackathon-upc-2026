@@ -25,9 +25,15 @@ CSS = """
 <style>
 .sent-card {
     border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 14px;
-    background: #FFFFFF; margin-bottom: 8px;
+    background: #FFFFFF; margin-bottom: 8px; color: #111827;
 }
 .sent-card h4 { margin: 0 0 6px 0; font-size: 14px; color: #111827; }
+/* Le theme Streamlit est sombre : tout texte pose sur un fond clair doit
+   recevoir une couleur explicite, sinon il herite d'un gris pale illisible. */
+.sent-step, .sent-approve, .sent-banner { color: #111827; }
+.sent-step .t { color: #111827; }
+.sent-step .dt { color: #4B5563; }
+.sent-step .a { color: #6B7280; }
 .sent-muted { color: #6B7280; font-size: 12px; }
 .sent-zone {
     border: 2px dashed #CBD5E1; border-radius: 14px; padding: 16px;
@@ -66,8 +72,15 @@ CSS = """
     border-radius: 4px; color: #fff; margin-right: 6px; letter-spacing: .04em;
 }
 .sent-step .t { font-weight: 600; font-size: 13px; color: #111827; }
-.sent-step .dt { font-size: 12px; color: #4B5563; margin-top: 3px; }
-.sent-step .a { font-size: 11px; color: #6B7280; }
+.sent-step .dt { font-size:12px; color:#4B5563; margin-top:3px; }
+.sent-step .a { font-size:11px; color:#6B7280; }
+/* Variante autonome : la carte d'approbation n'est pas dans une `.sent-step`.
+   Sans cette regle, le texte herite de la couleur du theme (gris clair) sur
+   un fond ambre clair, et devient illisible. */
+.sent-approve .dt { font-size:12px; color:#374151; margin-top:5px; }
+.sent-approve .dt b { color:#111827; }
+.sent-approve .dt code { color:#92400E; background:#FEF3C7; padding:1px 4px;
+                        border-radius:3px; font-size:11px; }
 .sent-badge {
     display: inline-block; padding: 2px 8px; border-radius: 999px;
     font-size: 11px; font-weight: 600; color: #fff;
@@ -263,12 +276,13 @@ def execution_log(records: list[dict]) -> str:
                   f': <b>{mark}</b></div>')
         detail = f'<div class="dt">{e(r.get("detail", ""))}</div>' if r.get("detail") else ""
         out.append(
-            f'<div class="sent-step" style="border-left-color:{color}">'
+            f'<div class="sent-step" style="border-left-color:{color};'
+            f'background:#FFFFFF;color:#111827">'
             f'<span class="k" style="background:{color}">{e(badge)}</span>'
-            f'<span class="t">{e(r["action"])}</span>'
-            f'<span class="a"> — {e(r["agent"])} · phase {e(r["phase"])} '
+            f'<span class="t" style="color:#111827">{e(r["action"])}</span>'
+            f'<span class="a" style="color:#6B7280"> — {e(r["agent"])} · phase {e(r["phase"])} '
             f'· approbation {e(r["approval"])}</span>'
-            f'<div class="dt">{e(r.get("reason", ""))}</div>{delta}{pc}{detail}</div>'
+            f'<div class="dt" style="color:#4B5563">{e(r.get("reason", ""))}</div>{delta}{pc}{detail}</div>'
         )
     return "".join(out)
 
@@ -313,12 +327,12 @@ def investigation_card(inv: dict[str, Any], opinion: dict[str, Any] | None = Non
                   f" — {opinion.get('latency_ms', 0)} ms")
         opinion_block = (
             f'<div style="margin-top:12px;padding:10px 12px;border-radius:8px;'
-            f'background:#FAF5FF;border-left:3px solid #9333EA">'
+            f'background:#FAF5FF;border-left:3px solid #9333EA;color:#111827">'
             f'<div style="font-size:11px;font-weight:700;color:#9333EA;'
             f'letter-spacing:.04em">AVIS DU MODÈLE (CONSULTATIF)</div>'
             f'<div style="font-size:13px;font-weight:600;color:{op_color};'
             f'margin-top:4px">{e(opinion.get("opinion_label", ""))}</div>'
-            f'<div style="font-size:12px;color:#4B5563;margin-top:3px">'
+            f'<div style="font-size:12px;color:#374151;margin-top:3px">'
             f"{e(opinion.get('justification', ''))}</div>"
             f'<div style="font-size:11px;color:#6B7280;margin-top:5px">'
             f"source : {e(source)} · effet : {e(opinion.get('effect', ''))}</div>"
@@ -326,17 +340,19 @@ def investigation_card(inv: dict[str, Any], opinion: dict[str, Any] | None = Non
         )
 
     return (
-        f'{CSS}<div class="sent-card" style="border-left:4px solid {verdict_color}">'
+        f'{CSS}<div class="sent-card" style="border-left:4px solid {verdict_color};'
+        f'background:#FFFFFF;color:#111827">'
         f'<div style="display:flex;justify-content:space-between;align-items:baseline">'
-        f'<h4 style="margin:0">Enquête : {e(inv.get("subject", ""))}</h4>'
+        f'<h4 style="margin:0;color:#111827">Enquête : {e(inv.get("subject", ""))}</h4>'
         f'<span class="sent-badge" style="background:{verdict_color}">'
         f"{e(verdict_text)}</span></div>"
-        f'<div class="sent-muted" style="margin:4px 0 8px 0">'
+        f'<div style="margin:4px 0 8px 0;font-size:12px;color:#6B7280">'
         f"{total} question(s) posée(s) au monde avant de conclure</div>"
         + "".join(rows)
         + f'<div style="margin-top:10px;padding:8px 10px;border-radius:6px;'
-        f'background:#F8FAFC;font-size:12px">'
-        f"<b>Verdict</b> : {e(inv.get('verdict', ''))}</div>"
+        f'background:#F1F5F9;color:#111827;font-size:12px">'
+        f"<b style=\"color:#111827\">Verdict</b> : "
+        f'<span style="color:#374151">{e(inv.get("verdict", ""))}</span></div>'
         + opinion_block
         + "</div>"
     )
@@ -373,7 +389,7 @@ def approval_card(payload: dict) -> str:
         if k not in ("kind", "title") and not isinstance(v, (dict, list))
     )
     return (
-        f'{CSS}<div class="sent-approve">'
+        f'{CSS}<div class="sent-approve" style="background:#FFFBEB;color:#111827">'
         f'<h4 style="margin:0 0 8px 0;color:#92400E">{e(payload.get("title", "Approbation"))}</h4>'
         f"{lines}</div>"
     )

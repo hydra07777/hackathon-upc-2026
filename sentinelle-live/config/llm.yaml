@@ -1,0 +1,41 @@
+# Couche de modeles de l'agent live : une seule interface, plusieurs backends,
+# repli automatique.
+#
+# Securite : `base_url` et `api_key` viennent UNIQUEMENT de ce fichier et de
+# l'environnement. Aucun agent, aucun log, aucune valeur venue des donnees
+# observees ne peut choisir le fournisseur. Le LLM ne decide jamais d'une
+# action : il rend un avis consultatif, le code decide.
+#
+# IMPORTANT : `api_key_env` attend le NOM d'une variable d'environnement,
+# jamais la cle elle-meme. La cle va dans `.env` (non versionne) ou dans
+# l'environnement du shell.
+
+providers:
+  minimax:
+    kind: openai_compatible
+    base_url: https://api.minimax.io/v1
+    api_key_env: MINIMAX_API_KEY
+    model: MiniMax-M4
+    timeout_s: 20
+
+  local:
+    kind: openai_compatible
+    base_url_env: OLLAMA_BASE_URL
+    api_key: ollama          # requis par le client, ignore par Ollama
+    model_env: OLLAMA_MODEL
+    default_model: qwen3:8b
+    timeout_s: 90            # CPU : lent, mais hors pression temporelle
+    enabled: false           # passe a true quand Ollama tourne
+
+  template:
+    kind: deterministic     # jamais d'appel reseau, jamais d'echec
+
+# Chaine de repli par tache. Le dernier maillon doit toujours etre `template`.
+tasks:
+  opinion:      [minimax, local, template]
+  explain:      [minimax, local, template]
+
+# Parametres passes au modele. Volontairement peu nombreux.
+model_params:
+  temperature: 0.0
+  max_tokens: 700

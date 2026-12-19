@@ -1,0 +1,30 @@
+# Conteneur B : l'agent de surveillance. SEPARE de l'application.
+#
+# Il ne contient aucun code de l'application : il ne peut donc ni modifier ses
+# routes ni toucher sa base. Son seul levier est `blocked_ips.json`, que
+# l'application relit a chaque requete.
+
+FROM python:3.11-slim
+
+WORKDIR /agent
+
+COPY agent/ ./
+
+# Dependencies de la couche LLM : le client OpenAI-compatible (pour MiniMax
+# et Ollama) et PyYAML pour la configuration. Le reste de l'agent n'utilise que
+# la bibliotheque standard.
+RUN pip install --no-cache-dir openai pyyaml
+
+# La configuration de la couche LLM est hors de l'image : elle est montee en
+# lecture seule, comme le `.env`. Les secrets ne sont donc JAMAIS dans une
+# image Docker (ils resteraient dans les couches, visibles par `docker history`).
+
+ENV PYTHONUNBUFFERED=1
+ENV SENTINELLE_SENSOR_LOG=/shared/requests.jsonl
+ENV SENTINELLE_DECISIONS=/shared/decisions.jsonl
+ENV SENTINELLE_APP_ROOT=/app
+ENV SENTINELLE_BLOCKED_FILE=/app/blocked/blocked_ips.json
+ENV SENTINELLE_TARGET=http://app:8000
+ENV SENTINELLE_INTERVAL_S=2
+
+CMD ["python", "run_agent.py"]

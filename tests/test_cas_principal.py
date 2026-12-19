@@ -275,14 +275,37 @@ def test_registre_en_ajout_seul_pas_de_suppression(world):
 # Cas 3 : faux positif
 # --------------------------------------------------------------------------
 
+def _group_changed_event(user: str, group: str, ticket: str | None,
+                         ts: float = 10.0) -> dict:
+    """Evenement `group_changed`, comme ceux qu'emet le monde.
+
+    Les agents consomment des EVENEMENTS, pas l'etat de la base : un test qui
+    modifie la base sans emettre d'evenement ne teste plus rien de reel.
+    """
+    return {
+        "id": f"ev-test-{user}-{group}",
+        "ts": ts,
+        "kind": "group_changed",
+        "asset": "ad",
+        "actor": user,
+        "data": {"user": user, "group": group, "ticket": ticket,
+                 "before": ["Clients"], "after": ["Clients", group]},
+        "source": "world",
+    }
+
+
 def test_changement_de_groupe_avec_ticket_pas_de_signal(world, store):
     """Un admin legitime change un groupe avec ticket : aucune action."""
     registry = AgentRegistry(store.current)
     agent = registry.get("donnees")
     world.directory.add_to_group("jdupont", "Domain Admins", 10.0, "CHG-2026-0042")
 
-    signals = agent.sense(ReadOnlyWorldView(world), [])
+    events = [_group_changed_event("jdupont", "Domain Admins", "CHG-2026-0042")]
+    signals = agent.sense(ReadOnlyWorldView(world), events)
     assert not any(s.rule == "group_change_on_standard_account" for s in signals)
+    # Le veto doit apparaitre dans la trace : c'est ce qui explique le silence.
+    assert any("veto" in s.title.lower() or "veto" in (s.detail or "").lower()
+               for s in agent.take_steps())
 
 
 def test_changement_de_groupe_sans_ticket_signale(world, store):
@@ -290,8 +313,40 @@ def test_changement_de_groupe_sans_ticket_signale(world, store):
     agent = registry.get("donnees")
     world.directory.add_to_group("jdupont", "Domain Admins", 10.0, None)
 
-    signals = agent.sense(ReadOnlyWorldView(world), [])
+    events = [_group_changed_event("jdupont", "Domain Admins", None)]
+    signals = agent.sense(ReadOnlyWorldView(world), events)
     assert any(s.rule == "group_change_on_standard_account" for s in signals)
+
+
+def test_agents_consomment_des_evenements_pas_la_base(world, store):
+    """Sans evenement, l'agent ne voit rien, meme si la base a change.
+
+    C'est la propriete qui rend le systeme credible : les agents reagissent a
+    ce qui SE PASSE, pas a un etat qu'ils iraient sonder.
+    """
+    registry = AgentRegistry(store.current)
+    agent = registry.get("donnees")
+    world.directory.add_to_group("jdupont", "Domain Admins", 10.0, None)
+
+    signals = agent.sense(ReadOnlyWorldView(world), [])
+    assert not any(s.rule == "group_change_on_standard_account" for s in signals)
+
+
+def test_attaque_bloquee_est_signalee(world, store):
+    """Quand le confinement bloque l'attaque, l'agent doit le DIRE."""
+    registry = AgentRegistry(store.current)
+    agent = registry.get("donnees")
+
+    events = [{
+        "id": "ev-blocked-1", "ts": 20.0, "kind": "blocked_connection",
+        "asset": "app_primary", "actor": "jdupont",
+        "data": {"reason": "poste isole du reseau", "from_host": "PC-JDUPONT"},
+        "source": "world",
+    }]
+    signals = agent.sense(ReadOnlyWorldView(world), events)
+    bloquee = [s for s in signals if s.rule == "attaque_bloquee"]
+    assert bloquee, "le blocage doit produire un signal visible"
+    assert "poste isole" in bloquee[0].summary
 
 
 # --------------------------------------------------------------------------

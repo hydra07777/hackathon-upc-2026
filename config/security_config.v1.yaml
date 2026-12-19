@@ -65,6 +65,14 @@ rules:
     asset: app_primary
     severity: critical
     action: irreversible
+  # L'attaque a ete bloquee par le confinement. C'est un RESULTAT, pas une
+  # menace : il doit etre visible, sinon l'operateur ne comprend pas pourquoi
+  # l'attaque s'est arretee.
+  attaque_bloquee:
+    agent: donnees
+    asset: app_primary
+    severity: info
+    action: surveillance
   ecart_soldes:
     agent: argent
     asset: app_primary

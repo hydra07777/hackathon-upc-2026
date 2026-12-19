@@ -1,0 +1,93 @@
+# Sentinelle Live — une vraie application surveillée par un agent, en continu.
+#
+#   conteneur `app`    : l'application bancaire d'origine + un capteur de requêtes
+#   conteneur `agent`  : lit le capteur, enquête, décide, bloque des IP
+#   conteneur `attack` : lance des attaques réelles contre `app`
+#
+# L'agent est dans un conteneur SÉPARÉ de l'application : il ne peut ni
+# modifier son code ni toucher sa base. Son seul levier est la liste de
+# blocage que l'application relit à chaque requête.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: sentinelle-app
+    ports:
+      - "8010:8000"
+    volumes:
+      # Le capteur écrit ici, l'agent le lit.
+      - sentinelle-logs:/shared
+      # La base de l'application : ce volume n'est MONTE QUE dans le
+      # conteneur `app`. L'agent ne peut donc pas l'atteindre.
+      - sentinelle-db:/app/data
+      # Le fichier de blocage est sur SON PROPRE volume, partage avec l'agent.
+      - sentinelle-blocked:/app/blocked
+    environment:
+      # La base vit dans /app/data, le fichier de blocage dans /app/blocked,
+      # sur deux volumes distincts.
+      SENTINELLE_DB_PATH: /app/data/bank.db
+      SENTINELLE_BLOCKED_FILE: /app/blocked/blocked_ips.json
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sentinelle
+
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: sentinelle-agent
+    volumes:
+      - sentinelle-logs:/shared
+      # L'agent n'a QUE le fichier de blocage. Ni le code de l'application,
+      # ni sa base : les volumes sont distincts et non partages.
+      - sentinelle-blocked:/app/blocked
+      # La configuration LLM et les secrets sont montes en LECTURE SEULEE :
+      # ils ne sont jamais dans l'image Docker.
+      - ./config:/app/config:ro
+      - ./.env:/app/.env:ro
+    environment:
+      SENTINELLE_TARGET: http://app:8000
+      SENTINELLE_BLOCKED_FILE: /app/blocked/blocked_ips.json
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - sentinelle
+
+  attack:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: sentinelle-attack
+    working_dir: /app
+    # Les scripts d'attaque sont montés ici : ils ne vivent pas dans l'image
+    # de l'application, pour qu'elle reste intacte.
+    volumes:
+      - ./agent/attacks.py:/app/agent/attacks.py:ro
+      - ./agent/scenario.py:/app/agent/scenario.py:ro
+    command: ["python", "-c", "import time; time.sleep(3600)"]
+    environment:
+      SENTINELLE_TARGET: http://app:8000
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - sentinelle
+
+volumes:
+  sentinelle-logs:
+  # La base : montee uniquement dans le conteneur `app`.
+  sentinelle-db:
+  # Le fichier de blocage : monte dans `app` (lecture) et `agent` (ecriture).
+  sentinelle-blocked:
+
+networks:
+  sentinelle:
+    driver: bridge

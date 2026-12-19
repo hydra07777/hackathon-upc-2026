@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clients — Sentinelle</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2312324d'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body data-page="clients">
+  <header class="site-header">
+    <div id="status-banner" class="status-banner is-checking" role="status" aria-live="polite">Vérification…</div>
+    <div class="topbar">
+      <a class="brand" href="/">Sentinelle</a>
+      <nav class="nav">
+        <a href="/">Tableau de bord</a>
+        <a href="/clients.html" aria-current="page">Clients</a>
+        <a id="admin-link" href="/admin.html" hidden>Administration</a>
+        <span id="identity" class="identity"></span>
+        <button id="logout-button" class="link-button" type="button" hidden>Déconnexion</button>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <h1>Clients</h1>
+    <p class="lead">Clients fictifs. Chaque compte mène à son solde et à son historique.</p>
+    <p id="page-error" class="message error" hidden></p>
+    <div id="client-list"></div>
+  </main>
+  <footer class="footer">Simulation locale — données fictives — aucun paiement réel.</footer>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

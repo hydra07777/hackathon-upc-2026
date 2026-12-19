@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration — Sentinelle</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body data-page="admin">
+  <header class="site-header">
+    <div id="status-banner" class="status-banner is-checking" role="status" aria-live="polite">Vérification…</div>
+    <div class="topbar">
+      <a class="brand" href="/">Sentinelle</a>
+      <nav class="nav">
+        <a href="/">Tableau de bord</a>
+        <a href="/clients.html">Clients</a>
+        <a id="admin-link" href="/admin.html" aria-current="page">Administration</a>
+        <span id="identity" class="identity"></span>
+        <button id="logout-button" class="link-button" type="button" hidden>Déconnexion</button>
+      </nav>
+    </div>
+  </header>
+  <main class="page">
+    <h1>Administration</h1>
+    <p id="page-error" class="message error" hidden></p>
+    <section class="panel">
+      <h2>Utilisateurs</h2>
+      <table>
+        <thead><tr><th>Utilisateur</th><th>Nom affiché</th><th>Rôle</th><th>État</th></tr></thead>
+        <tbody id="admin-users"></tbody>
+      </table>
+    </section>
+    <section class="panel">
+      <h2>Journal des connexions</h2>
+      <table>
+        <thead><tr><th>Heure</th><th>Utilisateur</th><th>IP source</th><th>Résultat</th><th>Raison</th></tr></thead>
+        <tbody id="admin-logs"></tbody>
+      </table>
+    </section>
+  </main>
+  <footer class="footer">Simulation locale — données fictives — aucun paiement réel.</footer>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -49,6 +49,11 @@ rules:
     asset: app_primary
     severity: critical
     action: irreversible
+  attaque_bloquee:
+    agent: donnees
+    asset: app_primary
+    severity: info
+    action: surveillance
   ecart_soldes:
     agent: argent
     asset: app_primary

@@ -159,6 +159,13 @@ class ActionExecutor:
             "snapshot_chosen": bool(self._chosen_snapshot),
             "replica_restored": self._replica_restored,
             "secrets_rotated": self._secrets_rotated,
+            # La replique doit etre coherente avec elle-meme : tous ses comptes
+            # presents, aucun solde corrompu. Comparer a la base primaire
+            # detruite donnerait un echec trompeur.
+            "replica_coherent": (
+                self.world.replica.account_count() == N_ACCOUNTS
+                and self.world.replica.corrupted_count() == 0
+            ),
             "balances_consistent": abs(w.app.total_balance() - w.replica.total_balance()) < 1.0,
         }
         return bool(checks.get(postcondition, False))
@@ -321,7 +328,13 @@ class ActionExecutor:
         return before, {"traffic_target": "replica"}, "replica == ACTIVE"
 
     def _replay(self, r: ActionRequest):
-        """Rejoue les transactions entre le snapshot et l'incident."""
+        """Rejoue les transactions entre le snapshot et l'incident.
+
+        La post-condition ne compare PAS la replique a la base primaire : la
+        primaire est detruite, l'ecart est donc normal et attendu. Ce qu'on
+        verifie, c'est que la replique est coherente AVEC ELLE-MEME : le nombre
+        de comptes et le solde correspondent a ce que le snapshot promettait.
+        """
         snap = self._chosen_snapshot or {}
         since = float(snap.get("ts", 0.0))
         until = float(r.params.get("until", self.world.clock.now()))
@@ -334,7 +347,7 @@ class ActionExecutor:
                 replayed += 1
         return ({"pending": len(entries)},
                 {"replayed": replayed, "from": since, "until": until},
-                "balances_consistent")
+                "replica_coherent")
 
     # -- journal -----------------------------------------------------------
 
